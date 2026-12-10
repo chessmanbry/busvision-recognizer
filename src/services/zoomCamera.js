@@ -41,7 +41,7 @@ export async function openZoomCamera(current) {
   function close(){
     stopped=true;clearTimeout(burstTimer);
     stream?.getTracks().forEach(t=>t.stop());
-    void native.stopZoomCamera({session}).catch(()=>{});
+    return native.stopZoomCamera({session}).catch(()=>{});
   }
   try{
     await refresh();

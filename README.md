@@ -2,7 +2,7 @@
 
 **BusVision Bus Route Recognizer**
 
-Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本為 2.0.0-rc.42，版本碼 42。Android 從桌面開啟、從其他頁面切到「辨識」，或設定站點返回時，都會開啟後鏡頭並開始自動辨識。首次使用須允許相機權限。「暫停自動」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從系統背景回到仍開著的辨識頁時，可按「自動辨識」恢復。
+Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本為 2.0.0-rc.43，版本碼 43。Android 從桌面開啟、從其他頁面切到「辨識」，或設定站點返回時，都會開啟後鏡頭並開始自動辨識。首次使用須允許相機權限。「暫停自動」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從系統背景回到仍開著的辨識頁時，可按「自動辨識」恢復。
 
 ## 公車查詢與站點輔助
 
@@ -73,11 +73,13 @@ rc.42 共用離線 COCO-SSD 的 bus 類別與 0.55 門檻。立即辨識、拍�
 
 Android 停用明文流量、系統備份及資料轉移。匯出辨識紀錄預設只含分析資料，可勾選附上相片與 OCR 原文。Android 發布用 manifest 排除相機診斷 Activity；本倉庫的 APK 提供開發實機測試。
 
+rc.43 匯入照片時直接解碼並共用影像。拍照操作等候相機釋放完成，相簿可立即選圖。
+
 ### 回歸與效能重播
 
 `npm test` 執行辨識、站點、候車目標與紀錄回歸。歷史案例在 `tests/fixtures/recognition-history.json`；相簿實機樣本的來源與授權在 `test-assets/public-buses/manifest.json`。外場雙機記錄器可用 `python3 -m unittest discover -s scripts/field` 測試。獨立資料蒐集器在 `server/` 內執行 `npm ci && npm test`。
 
-已安裝測試 APK 的手機可透過下列指令進行配對重播。將 SERIAL 替換為手機序號，兩版使用不同的輸出資料夾。`--assert` 會檢查已知的 208 正例及錯報。報告逐筆列出漏讀。第一輪包含模型載入，照片讀取、語音與儲存以測試替身隔離。空場景測試預熱 10 秒，量測 60 秒的 OCR 次數、傳輸量與整機電量計變化。
+已安裝測試 APK 的手機可透過下列指令進行配對重播。將 SERIAL 替換為手機序號，兩版使用不同的輸出資料夾。`--assert` 會檢查已知的 208 正例及錯報。報告逐筆列出漏讀。第一輪可能包含模型載入，系統選圖器、語音與寫檔以測試替身隔離，圖片解碼與辨識在手機上執行。空場景測試預熱 10 秒，量測 60 秒的 OCR 次數、傳輸量與整機電量計變化。
 
 ```sh
 BUSVISION_REPORT_DIR=test-results/rc42 node scripts/benchmark-public-buses.mjs SERIAL --assert

@@ -14,6 +14,7 @@ import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { locateNearbyStation } from '../services/stationLocation.js';
 import { readGpsStation, setGpsStation } from '../services/nearbyStation.js';
+import {loadPhotoFrame} from '../services/photoFrame.js';
 import {makeCanvas,freezeVideo,cropFrame,readSingleBus,mapSignLine,frameBus} from '../services/busFrames.js';
 import {createBrowserReader} from '../services/browserOcr.js';
 import { recordRecognitionTelemetry } from '../services/recognitionTelemetry.js';
@@ -82,42 +83,6 @@ function debugLog(label, payload = {}) {
   if (label==='capture-video') fieldEvent('capture',{width:payload.canvasWidth,height:payload.canvasHeight});
   if (label==='route-candidate') fieldEvent('ocr',{candidates:payload.route?[payload.route]:[]});
   if (import.meta.env.DEV) console.debug('[BusVisionRecognizer]', label);
-}
-
-function imageFromDataUrl(dataUrl) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = dataUrl;
-  });
-}
-
-async function dataUrlFromPhotoUri(photo, maxSide = 1600) {
-  const src = photo?.webPath || photo?.path;
-  if (!src && photo?.dataUrl) return photo.dataUrl;
-  if (!src) throw new Error('相簿沒有回傳可讀取的圖片路徑');
-
-  let blob;
-  try {
-    const res = await fetch(src);
-    if (!res.ok) throw new Error(`fetch photo failed ${res.status}`);
-    blob = await res.blob();
-  } catch (e) {
-    if (photo?.dataUrl) return photo.dataUrl;
-    throw new Error(`讀取相簿圖片失敗：${String(e?.message || e).slice(0, 45)}`);
-  }
-
-  const objectUrl = URL.createObjectURL(blob);
-  try {
-    const img = await imageFromDataUrl(objectUrl);
-    const scale=Math.min(1,maxSide/Math.max(img.width,img.height));
-    const canvas=makeCanvas(img.width*scale,img.height*scale);
-    canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
-    return canvas.toDataURL('image/jpeg',.92);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
 }
 
 export default function Recorder({ autoStartOnEntry = false }) {
@@ -307,7 +272,8 @@ export default function Recorder({ autoStartOnEntry = false }) {
 
   const stopCamera = () => {
     setFocus(null);locked.current=false;exposureMode.current='auto';
-    nativeCamera.current?.close();nativeCamera.current=null;setHwMax(0);setZoom(1);
+    const closed=nativeCamera.current?.close();
+    nativeCamera.current=null;setHwMax(0);setZoom(1);
     setPreviewReady(false);
     cameraRequestRef.current += 1;
     if (streamRef.current) {
@@ -315,6 +281,7 @@ export default function Recorder({ autoStartOnEntry = false }) {
       streamRef.current = null;
     }
     if (videoRef.current) videoRef.current.srcObject = null;
+    return closed;
   };
 
   const startCamera = async () => {
@@ -366,7 +333,7 @@ export default function Recorder({ autoStartOnEntry = false }) {
       promptLabelPhoto: '拍照',
       promptLabelPicture: '相機',
     });
-    return photo.dataUrl;
+    return withTimeout(loadPhotoFrame(photo),12000,'camera image load');
   };
 
   const selectPhoto = async () => {
@@ -387,12 +354,12 @@ export default function Recorder({ autoStartOnEntry = false }) {
     debugLog('gallery-import-picked', { hasWebPath: Boolean(photo?.webPath), hasPath: Boolean(photo?.path), format: photo?.format || '' });
     pushDebug('相簿匯入：圖片讀取與縮放中');
     setStatus('已選擇照片，正在讀取並縮小圖片...');
-    const dataUrl = await withTimeout(dataUrlFromPhotoUri(photo, 1600), 12000, 'gallery image load');
+    const frame=await withTimeout(loadPhotoFrame(photo),12000,'gallery image load');
     if (activeRef.current) {
-      debugLog('gallery-import-ready', { dataUrlChars: dataUrl.length });
+      debugLog('gallery-import-ready',{width:frame.width,height:frame.height});
       pushDebug('相簿匯入：開始 OCR/候選框分析');
     }
-    return dataUrl;
+    return frame;
   };
 
   const commit=React.useCallback(async ({route,destination='',frame,box,band,result,source,timings,isCurrent})=>{
@@ -500,16 +467,13 @@ export default function Recorder({ autoStartOnEntry = false }) {
     if (liveScanRef.current) liveScanRef.current.cancelled = true;
     const isCurrent = () => activeRef.current && !document.hidden;
     stopAuto();
-    stopCamera();
+    const closed=stopCamera();
     try {
-      // 交還 WebView 相機資源後才啟動系統相機或相簿。
-      await sleep(180);
+      // The system camera needs the rear lens released. The photo picker does not use it.
+      if (source==='camera-photo-ocr') await closed;
       if (!isCurrent()) return;
-      const dataUrl = await readPhoto();
-      if (!isCurrent()) return;
-      if (!dataUrl) throw new Error('沒有可讀取的照片');
-      const image=await imageFromDataUrl(dataUrl);
-      if (isCurrent()) await recognizeFrame(image,source,isCurrent);
+      const frame=await readPhoto();
+      if (isCurrent() && frame) await recognizeFrame(frame,source,isCurrent);
     } catch (e) {
       debugLog('photo-acquisition-failed', { source, message: String(e?.message || e) });
       if (isCurrent()) reportStatus(`${label}已取消或無法完成。`);
