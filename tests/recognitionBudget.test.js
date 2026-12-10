@@ -1,38 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-const source = readFileSync(new URL('../src/components/Recorder.jsx', import.meta.url), 'utf8');
-const start = source.indexOf('  const runRecognition = ') + '  const runRecognition = '.length;
-const fn = source.slice(start, source.indexOf('\n  const recognizeDataUrl', start)).trim().replace(/;$/, '');
-async function scenario(firstRoute = '', matches = true) {
- let clock = 0; const calls=[], commits=[], attempts=[];
- const sandbox = {
-  canUseNativeOcr:()=>false,readRecognitionContext:()=>matches?null:{name:'測試站',routes:['932']},routeMatchesContext:()=>matches,
-  performance:{now:()=>clock}, RECOGNITION_BUDGET_MS:12000, VEHICLE_STAGE_BUDGET_MS:4000, OCR_TIMEOUT_MS:9000,
-  reportStatus:()=>{},setStatus:()=>{},setEngineStatus:()=>{},setBusBox:()=>{},setCandidates:()=>{},setLastRoute:()=>{},setConfidence:()=>{},setRawText:()=>{},setLastCrop:()=>{},
-  canvasFromDataUrl:async()=>({width:1600,height:900}), vehicleEnabledRef:{current:false},
-  debugLog:()=>{},centerSearchCrop:()=>({}),cropCanvas:()=>({toDataURL:()=>''}),
-  findDemoPanels:()=>Array.from({length:4},()=>({score:.5,kind:'paper'})),mapRect:r=>r,
-  runOcr:async(_canvas,_label,budget)=>{
-   calls.push(budget);
-   const duration=firstRoute && calls.length===1 ? 100 : 5000;
-   if (duration>budget || (firstRoute && calls.length>1)){clock+=budget;throw new Error('OCR timeout');}
-   clock+=duration;return{text:firstRoute,confidence:40,setupMs:0,preprocessMs:0,engineMs:duration};
-  },
-  normalizeRouteText:s=>s,extractLiteralRouteText:()=>'',recognizeRedLedByShape:()=>'',inferRedLedRouteFromRaw:()=>'',
-  summarizeText:s=>s,digitLikeCount:()=>0,isNoisyOcrRaw:()=>false,isReliableRoute:r=>!!r,pushDebug:()=>{},
-  stableRef:{current:{route:'',count:0}},commitResult:async r=>commits.push(r),recordRecognitionTelemetry:r=>attempts.push(r),console,
- };
- await vm.runInNewContext(`(${fn})`,sandbox)('image','preview-ocr',null,()=>true);
- return {clock,calls,commits,attempts};
-}
-test('candidate OCR attempts share one budget instead of each receiving nine seconds', async()=>{
- const r=await scenario();assert.equal(r.clock,12000);assert.deepEqual(r.calls,[9000,7000,2000]);
- assert.equal(r.attempts[0].outcome,'budget-reached');assert.equal(r.commits[0].route,'');
-});
-test('later OCR timeout preserves an earlier reliable candidate',async()=>{
- const r=await scenario('932');assert.equal(r.commits[0].route,'932');assert.equal(r.attempts[0].outcome,'budget-reached');
-});
+import {runNativePipeline} from '../src/services/nativeRecognitionPipeline.js';
 
-test('station mismatch suppresses a visually accepted but unserved route without rewriting it',async()=>{const r=await scenario('332',false);assert.equal(r.commits[0].route,'');assert.equal(r.attempts[0].outcome,'station-mismatch');});
+// Two separated red LED groups exercise the actual fallback loop and coordinate transform.
+function signFixture(t) {
+  const W=360,H=160, pixels=new Uint8ClampedArray(W*H*4);
+  for(const [x,y] of [[60,16],[220,64]]) for(let k=0;k<3;k++)
+    for(let i=0;i<3;i++) for(let j=0;j<15;j++) pixels[4*((y+j)*W+x+i+7*k)]=255;
+  const canvas=()=>({width:W,height:H,toDataURL:()=> 'crop',
+    getContext:()=>({drawImage(){},getImageData:()=>({data:pixels.slice()}),putImageData(){}})});
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{createElement:canvas}});
+  t.after(()=>delete globalThis.document);
+  return canvas();
+}
+const clean={width:360,height:160,lines:[{text:'932',x:20,y:12,w:80,h:25,confidence:.95}]};
+test('all sign candidates receive the remaining time from one deadline',async t=>{
+ const frame=signFixture(t),budgets=[];
+ const result=await runNativePipeline(frame,{isCurrent:()=>true,budgetMs:1000,recognize:async(_data,_current,budget)=>{
+   budgets.push(budget);await new Promise(r=>setTimeout(r,12));return {...clean,lines:[]};
+ }});
+ assert.equal(result.attempted,3);assert.ok(budgets[0]>budgets[1] && budgets[1]>budgets[2]);
+});
+test('later OCR time budget exhaustion preserves an earlier reliable sign reading',async t=>{
+ const frame=signFixture(t);let n=0;
+ const result=await runNativePipeline(frame,{isCurrent:()=>true,recognize:async()=>{
+   if(++n===1)return {...clean,lines:[]};
+   if(n===2)return clean;
+   throw Error('Recognition time budget reached');
+ }});
+ assert.equal(result.selection.best.route,'932');assert.equal(result.selection.reliable,true);
+});
+test('station mismatch cannot rewrite 332 to 932 anywhere in the crop pipeline',async t=>{
+ const frame=signFixture(t);
+ const result=await runNativePipeline(frame,{isCurrent:()=>true,context:{routes:['932']},
+   recognize:async()=>({...clean,lines:[{...clean.lines[0],text:'332'}]})});
+ assert.equal(result.selection.best,undefined);assert.ok(result.selection.rejected.includes('332'));
+});

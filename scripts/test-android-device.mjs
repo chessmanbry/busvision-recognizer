@@ -226,7 +226,7 @@ try {
       for(const value of [1,3,10,15,1]){
         await evaluate(`(()=>{const input=document.querySelector('.bv-zoom-slider input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'${value}');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
         await delay(850);
-        const reading=await evaluate(`(async()=>{const f=await Capacitor.nativePromise('BusVisionNative','zoomFrame',{});return {label:document.querySelector('.bv-zoom-slider span').textContent, lens:f.lens, hasFrame:!!f.jpeg,zoom:document.querySelector('.bv-video').dataset.zoom};})()`);
+        const reading=await evaluate(`(async()=>{const f=await Capacitor.nativePromise('BusVisionNative','zoomFrame',{});return {label:document.querySelector('.bv-zoom-slider span').textContent, lens:f.lens, hasFrame:f.bytes>0 || !!f.jpeg,zoom:document.querySelector('.bv-video').dataset.zoom};})()`);
         check(`滑桿 ${value} 倍仍有原生影格`,reading.hasFrame && Number(reading.zoom)===value,JSON.stringify(reading));
       }
       await clickText('候車與辨識資訊', '.bv-quick button');

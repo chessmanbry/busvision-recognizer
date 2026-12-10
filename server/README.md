@@ -10,16 +10,11 @@ npm i
 npm run dev
 ```
 
-預設埠：`8787`（可用 `PORT=xxxx` 覆寫）
+預設在本機 127.0.0.1 的 8787 埠監聽。可用 `PORT` 指定埠。
 
 ## App 端設定
 
-在 **資料庫** 頁面上方輸入後端 URL，例如：
-
-- 同一台電腦測試：`http://localhost:8787`
-- 手機連電腦（同 Wi-Fi）：`http://<你的電腦內網IP>:8787`
-
-之後打開某筆影片，按「上傳到後端（訓練資料）」即可。
+蒐集器是獨立的開發工具。手機辨識在裝置上執行。需開放跨裝置上傳時，使用 HTTPS 反向代理，設定 `BUSVISION_UPLOAD_TOKEN`，並讓呼叫端在上傳或下載時送出 `Authorization: Bearer <token>`。如需直接綁定區網介面，以 `HOST` 指定地址並使用至少 32 字元的隨機 token。額外的瀏覽器來源可透過 `BUSVISION_ORIGINS` 指定，以逗號分隔。
 
 ## 產出
 
@@ -47,5 +42,3 @@ python export_ocr_dataset.py
 - `GET /api/health`
 - `POST /api/upload/video` (form-data: `file`, `meta`)
 - `POST /api/upload/annotation` (form-data: `image`, `meta`)
-
-注意：目前設計是「內網蒐集資料」用途，未加驗證；若要對外使用請加上 token 驗證。

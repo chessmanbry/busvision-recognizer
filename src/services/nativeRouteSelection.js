@@ -1,3 +1,4 @@
+import {extractLiteralRouteText} from "./routeText.js";
 import { routeMatchesContext } from "./recognitionContext.js";
 // Literal digits only. Never substitute letters for digits or prefer a specific route.
 export function literalRouteCandidates(text) {
@@ -6,12 +7,10 @@ export function literalRouteCandidates(text) {
     .replace(/红/g, "紅")
     .replace(/绿/g, "綠")
     .replace(/蓝/g, "藍");
-  if (
-    /\d{5,}|\d{2,4}\s*[-－]\s*[A-Z]{1,3}|[A-Z]{2,3}\s*[-－]\s*\d{2,4}/i.test(
-      raw,
-    )
-  )
-    return [];
+  const plate = /(?:^|[^a-z\d])(?:[A-Z]{2,3}[\s\-－]*\d{2,4}|\d{2,4}[\s\-－]*[A-Z]{2,3})(?![a-z\d])/i;
+  if (/\d{5,}/.test(raw) || plate.test(raw) || raw.length > 140) return [];
+  const literal=extractLiteralRouteText(raw);
+  if (literal) return [literal];
   const found = [];
   for (const match of raw.matchAll(
     /(?:藍|紅|綠|棕|橘|[Ff])?\s*\d{1,4}(?:副|區間|區|幹線)?/g,

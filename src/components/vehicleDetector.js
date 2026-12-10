@@ -1,4 +1,12 @@
-export function createVehicleDetector(loadModel) {
+async function loadBusModel() {
+  const tf = await import('@tensorflow/tfjs');
+  if (!await tf.setBackend('webgl').catch(() => false)) await tf.setBackend('cpu');
+  await tf.ready();
+  const coco = await import('@tensorflow-models/coco-ssd');
+  return coco.load({base:'lite_mobilenet_v2', modelUrl:'/models/bus/model.json'});
+}
+
+export function createVehicleDetector(loadModel = loadBusModel) {
   let loading;
   let model;
   let prediction;
@@ -40,5 +48,9 @@ export function createVehicleDetector(loadModel) {
     }
   }
 
-  return { load, predict, dispose };
+  async function detect(input, limit) {
+    while (prediction) await prediction.catch(() => {});
+    return predict(input, limit);
+  }
+  return { load, predict, detect, dispose };
 }

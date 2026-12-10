@@ -2,103 +2,70 @@ import express from 'express';
 import cors from 'cors';
 import morgan from 'morgan';
 import multer from 'multer';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import fs from 'node:fs';
+import path from 'node:path';
+import {randomUUID,timingSafeEqual} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const PORT = process.env.PORT ? Number(process.env.PORT) : 8787;
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
-const DATASET_DIR = path.join(DATA_DIR, 'dataset');
-const INDEX_FILE = path.join(DATA_DIR, 'index.jsonl');
-
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-fs.mkdirSync(DATASET_DIR, { recursive: true });
-
-const app = express();
-app.use(cors());
-app.use(morgan('dev'));
-
-// 注意：multipart 由 multer 處理；不要在此啟用會吃掉 body 的 json parser。
-
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, UPLOAD_DIR),
-  filename: (req, file, cb) => {
-    const safe = (file.originalname || 'file').replace(/[^a-zA-Z0-9._-]/g, '_');
-    const ts = Date.now();
-    cb(null, `${ts}_${safe}`);
+const port=Number(process.env.PORT || 8787), host=process.env.HOST || '127.0.0.1';
+const token=process.env.BUSVISION_UPLOAD_TOKEN || '';
+const loopback=['127.0.0.1','::1','localhost'];
+if (!loopback.includes(host) && token.length<32) throw Error('Set BUSVISION_UPLOAD_TOKEN (at least 32 characters) for network access.');
+const dataDir=process.env.DATA_DIR || fileURLToPath(new URL('./data',import.meta.url));
+const uploads=path.join(dataDir,'uploads'), dataset=path.join(dataDir,'dataset');
+for(const dir of [uploads,dataset]) fs.mkdirSync(dir,{recursive:true,mode:0o700});
+const app=express();
+app.disable('x-powered-by');
+const origins=new Set(['https://localhost','capacitor://localhost','http://localhost:5173',
+  ...String(process.env.BUSVISION_ORIGINS || '').split(',').filter(Boolean)]);
+app.use((req,res,next)=>{
+  res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+  if ((!token && !loopback.includes(req.hostname)) || (req.headers.origin && !origins.has(req.headers.origin)))
+    return res.sendStatus(403);
+  next();
+});
+app.use(cors({origin:[...origins]}));
+app.use(morgan(':method :status :response-time ms'));
+app.get('/api/health',(_req,res)=>res.json({ok:true,port}));
+app.use((req,res,next)=>{
+  if (token) {
+    const supplied=Buffer.from(req.get('authorization') || ''), expected=Buffer.from('Bearer '+token);
+    if(supplied.length!==expected.length || !timingSafeEqual(supplied,expected)) return res.sendStatus(401);
   }
+  next();
 });
-
-const upload = multer({
-  storage,
-  limits: {
-    // 視情況調整。若你錄 1080p/長時間，可再放大。
-    fileSize: 1024 * 1024 * 500 // 500MB
-  }
-});
-
-const appendIndex = (obj) => {
-  fs.appendFileSync(INDEX_FILE, JSON.stringify({
-    ...obj,
-    receivedAt: new Date().toISOString()
-  }) + '\n');
-};
-
-app.get('/api/health', (req, res) => {
-  res.json({ ok: true, port: PORT });
-});
-
-// 1) 上傳影片
-// form-data: file=<video>, meta=<json string>
-app.post('/api/upload/video', upload.single('file'), (req, res) => {
-  try {
-    const meta = req.body?.meta ? JSON.parse(req.body.meta) : null;
-    appendIndex({ type: 'video', file: req.file?.filename, meta });
-    res.json({ ok: true, storedAs: req.file?.filename });
-  } catch (e) {
-    res.status(400).json({ ok: false, error: e?.message || 'bad request' });
-  }
-});
-
-// 2) 上傳截圖/標註
-// form-data: image=<jpg/png>, meta=<json string>
-app.post('/api/upload/annotation', upload.single('image'), (req, res) => {
-  try {
-    const meta = req.body?.meta ? JSON.parse(req.body.meta) : {};
-
-    // 依 label 分資料夾，方便後續訓練資料整理
-    const labelRaw = (meta?.annotation?.label || meta?.videoLabel || 'unlabeled').toString();
-    const label = labelRaw.trim() ? labelRaw.trim().replace(/[^a-zA-Z0-9_-]/g, '_') : 'unlabeled';
-    const labelDir = path.join(DATASET_DIR, label);
-    fs.mkdirSync(labelDir, { recursive: true });
-
-    // 把檔案從 uploads 移到 dataset/<label>/
-    const src = path.join(UPLOAD_DIR, req.file?.filename || '');
-    const ext = path.extname(req.file?.originalname || '') || '.jpg';
-    const dstName = `${Date.now()}_${label}${ext}`.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const dst = path.join(labelDir, dstName);
-
-    // 若 src 不存在（理論上不會），就不搬移
-    if (req.file?.filename && fs.existsSync(src)) {
-      fs.renameSync(src, dst);
+const storage=multer.diskStorage({destination:uploads,filename:(_req,file,done)=>{
+  done(null,randomUUID()+path.extname(file.originalname).toLowerCase());
+}});
+function receive(kind,field,extensions,limit) {
+  const upload=multer({storage,limits:{files:1,fields:1,parts:3,fieldSize:65536,fileSize:limit},
+    fileFilter:(_req,file,done)=>done(null,extensions.includes(path.extname(file.originalname).toLowerCase()))});
+  app.post('/api/upload/'+kind,upload.single(field),(req,res)=>{
+    if (!req.file) return res.status(400).json({ok:false,error:'Expected a supported media file'});
+    let stored=req.file.path;
+    try {
+      const meta=JSON.parse(req.body?.meta || '{}');
+      if (kind==='annotation') {
+        const label=String(meta?.annotation?.label || meta?.videoLabel || 'unlabeled').trim()
+          .replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,80) || 'unlabeled';
+        const folder=path.join(dataset,label);
+        fs.mkdirSync(folder,{recursive:true,mode:0o700});
+        const dest=path.join(folder,req.file.filename);
+        fs.renameSync(stored,dest);stored=dest;
+      }
+      const file=kind==='video' ? req.file.filename : path.relative(dataDir,stored);
+      fs.appendFileSync(path.join(dataDir,'index.jsonl'),JSON.stringify({type:kind,file,meta,receivedAt:new Date().toISOString()})+'\n');
+      res.json({ok:true,storedAs:file});
+    } catch {
+      fs.rmSync(stored,{force:true});
+      res.status(400).json({ok:false,error:'Could not save upload'});
     }
-
-    appendIndex({ type: 'annotation', file: path.relative(DATA_DIR, dst), meta });
-    res.json({ ok: true, storedAs: path.relative(DATA_DIR, dst) });
-  } catch (e) {
-    res.status(400).json({ ok: false, error: e?.message || 'bad request' });
-  }
-});
-
-// 方便檢視：直接打開已上傳檔案（內網使用）
-app.use('/uploads', express.static(UPLOAD_DIR));
-app.use('/dataset', express.static(DATASET_DIR));
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`BusVision backend listening on http://0.0.0.0:${PORT}`);
-  console.log(`DATA_DIR: ${DATA_DIR}`);
-});
+  });
+}
+receive('video','file',['.mp4','.webm','.mov','.m4v'],500*1024*1024);
+receive('annotation','image',['.jpg','.jpeg','.png','.webp'],20*1024*1024);
+const downloads={index:false,setHeaders:res=>res.setHeader('Content-Disposition','attachment')};
+app.use('/uploads',express.static(uploads,downloads));
+app.use('/dataset',express.static(dataset,downloads));
+app.use((error,_req,res,_next)=>res.status(error instanceof multer.MulterError?413:400).json({ok:false,error:'Request rejected'}));
+const server=app.listen(port,host,()=>console.log('BusVision dataset collector listening on '+host+':'+server.address().port));

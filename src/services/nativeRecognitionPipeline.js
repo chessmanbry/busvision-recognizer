@@ -1,7 +1,7 @@
-import { findLedRegions } from "./ledRegions.js";
+import { findLedRegions, lampSignal } from "./ledRegions.js";
 import { selectNativeRoute } from "./nativeRouteSelection.js";
 
-// All OCR boxes are returned in the original image coordinate system.
+// The caller supplies only the destination-sign band of a detected bus. Lines stay in band coordinates.
 export async function runNativePipeline(
   image,
   { recognize, context, isCurrent, budgetMs = 12000, sideSign = false },
@@ -17,7 +17,7 @@ export async function runNativePipeline(
     try {
       attempted++;
       return await Promise.race([
-        recognize(data),
+        recognize(data, isCurrent, remaining),
         new Promise((_, reject) => {
           timer = setTimeout(
             () => reject(new Error("Recognition time budget reached")),
@@ -29,7 +29,8 @@ export async function runNativePipeline(
       clearTimeout(timer);
     }
   };
-  const result = await call(image);
+  const encoded = typeof image === 'string';
+  const result = await call(encoded ? image : image.toDataURL('image/jpeg', 0.94));
   if (!isCurrent()) throw new Error("Recognition cancelled");
   let selection = selectNativeRoute(
     result.lines,
@@ -38,10 +39,10 @@ export async function runNativePipeline(
     context,
   );
   if (selection.reliable) return { ...result, selection, attempted };
-  const im = new Image();
-  im.src = image;
-  await im.decode();
-  const scale = Math.min(1, 960 / im.width, 1280 / im.height),
+  let im = image;
+  if (encoded) { im = new Image(); im.src = image; await im.decode(); }
+  if (!isCurrent()) throw new Error("Recognition cancelled");
+  const scale = Math.min(1, 720 / im.width, 480 / im.height),
     canvas = document.createElement("canvas");
   canvas.width = Math.round(im.width * scale);
   canvas.height = Math.round(im.height * scale);
@@ -68,16 +69,23 @@ export async function runNativePipeline(
       crop.height,
     );
     const pixels = cc.getImageData(0, 0, crop.width, crop.height);
-    // Continuous red-channel contrast preserves dim LED strokes instead of a hard threshold.
+    // Preserve dim red and amber strokes at the edge of a multiplexed display.
     for (let i = 0; i < pixels.data.length; i += 4) {
       const r = pixels.data[i],
         g = pixels.data[i + 1],
         b = pixels.data[i + 2];
-      const v = 255 - Math.min(255, Math.max(0, r - Math.max(g, b)) * 3);
+      const v = 255 - Math.min(255, lampSignal(r,g,b) * 3);
       pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = v;
     }
     cc.putImageData(pixels, 0, 0);
-    const partial = await call(crop.toDataURL("image/png"));
+    let partial;
+    try {
+      partial = await call(crop.toDataURL("image/png"));
+    } catch (error) {
+      if (isCurrent() && /time budget/.test(error.message)) break;
+      throw error;
+    }
+    if (!isCurrent()) throw new Error("Recognition cancelled");
     for (const line of partial.lines) {
       lines.push({
         ...line,

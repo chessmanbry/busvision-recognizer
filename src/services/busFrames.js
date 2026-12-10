@@ -1,0 +1,74 @@
+// All boxes use upright, unmirrored source pixels. The display transform never feeds the detector.
+export function makeCanvas(width, height) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
+  return canvas;
+}
+
+export function cropFrame(frame, {x, y, w, h}) {
+  const crop = makeCanvas(w, h);
+  crop.getContext('2d').drawImage(frame, x, y, w, h, 0, 0, crop.width, crop.height);
+  return crop;
+}
+
+export async function freezeVideo(video) {
+  if (typeof createImageBitmap === 'function') {
+    try { return await createImageBitmap(video); } catch { /* WebViews can lack video bitmap support. */ }
+  }
+  return cropFrame(video, {x:0, y:0, w:video.videoWidth, h:video.videoHeight});
+}
+
+export function busBoxes(predictions, input, frame) {
+  const boxes = [];
+  for (const p of predictions || []) {
+    if (p.class !== 'bus' || !(p.score >= 0.55) || !p.bbox?.every(Number.isFinite)) continue;
+    const [x, y, w, h] = p.bbox;
+    const left = Math.max(0, Math.round(x * frame.width / input.width));
+    const top = Math.max(0, Math.round(y * frame.height / input.height));
+    const right = Math.min(frame.width, Math.round((x+w) * frame.width / input.width));
+    const bottom = Math.min(frame.height, Math.round((y+h) * frame.height / input.height));
+    if (right-left >= 12 && bottom-top >= 12) boxes.push([left, top, right-left, bottom-top]);
+  }
+  return boxes;
+}
+
+export async function detectBuses(detector, frame, input) {
+  const scale = Math.min(1, 320 / Math.max(frame.width, frame.height));
+  const w = Math.round(frame.width * scale), h = Math.round(frame.height * scale);
+  if (input.width !== w || input.height !== h) { input.width=w; input.height=h; }
+  input.getContext('2d').drawImage(frame, 0, 0, w, h);
+  return busBoxes(await detector.detect(input, 8), input, frame);
+}
+
+export function signBand([x, y, w, h]) {
+  const side = w/h > 1.45;
+  // Roof display and upper side windows. The bumper and registration plate stay outside OCR.
+  return {x, y, w, h:Math.max(1,Math.round(h*(side ? 0.55 : 0.44))), side};
+}
+
+// Both imported photos and replay use exactly the pixels that generated the detection.
+export async function readSingleBus(detector, frame, input, current, read) {
+  await detector.load();
+  if (!current()) return null;
+  const boxes = await detectBuses(detector, frame, input);
+  if (!current() || boxes.length !== 1) return {boxes};
+  const band = signBand(boxes[0]);
+  const crop = cropFrame(frame, band);
+  return {boxes, band, crop, result:await read(crop, band.side)};
+}
+
+export function frameBus(box, frame, view) {
+  const [x,y,w,h] = box;
+  const fit = Math.max(view.width/frame.width, view.height/frame.height);
+  const scale = Math.min(fit*4, view.width*0.84/w, view.height*0.70/h);
+  const width = frame.width*scale, height = frame.height*scale;
+  const offset = (center, length, viewport) => length <= viewport ? (viewport-length)/2 :
+    Math.min(0, Math.max(viewport-length, viewport/2-center*scale));
+  return {width, height, left:offset(x+w/2,width,view.width), top:offset(y+h/2,height,view.height)};
+}
+
+export function mapSignLine(line, band, result) {
+  return {...line, x:band.x+line.x*band.w/result.width, y:band.y+line.y*band.h/result.height,
+    w:line.w*band.w/result.width, h:line.h*band.h/result.height};
+}

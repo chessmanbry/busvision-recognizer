@@ -1,3 +1,4 @@
+import VideoReplay from './VideoReplay';
 import {useEffect,useState} from 'react';
 import {fieldStatus,startField,stopField,listFieldSessions,viewField,exportField,deleteField} from '../services/fieldSession.js';
 
@@ -24,6 +25,7 @@ export default function FieldTools({onScan}) {
     <label><input type="checkbox" checked={active?.video ?? video} disabled={!!active} onChange={e=>setVideo(e.target.checked)}/> 儲存進入畫面的無聲短片（最多 8 段）</label>
     </fieldset>
     <button className="use-stop" disabled={busy} onClick={()=>act(async()=>{if(active) await stopField();else {await startField({photos,video});onScan();}})}>{active?'結束場次':'開始場次並開啟相機'}</button>
+    <VideoReplay />
     <h2>已存場次</h2>
     {sessions.map(s=><article key={s.id}><h3>{new Date(s.startedAt).toLocaleString('zh-TW',{hour12:false})}</h3>
       <p>{active?.id===s.id?'記錄中':s.endedAt?'已結束':'保留至最後寫入事件'}</p>

@@ -15,6 +15,11 @@ export function matchesTarget(route, target) {
   const normalize = value => String(value || '').normalize('NFKC').replace(/\s/g, '').toUpperCase();
   return !!target && normalize(route) === normalize(target.routeName);
 }
+export function targetAnnouncement(route,destination,target) {
+  const exactRoute=matchesTarget(route,target);
+  const sameDirection=exactRoute && !!destination && destination===target.destination;
+  return `${sameDirection?'你要搭的':exactRoute?'候車路線號碼符合':'辨識到'} ${route}，${destination?'往'+destination:'方向待確認'}`;
+}
 // Two positive frames acquire; sustained misses lose; cooldown prevents repeated cues.
 export function createAlignmentTracker() {
   let hits = 0, aligned = false, lastSeen = 0, lastCue = -Infinity;

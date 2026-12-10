@@ -5,26 +5,66 @@ import { homedir } from 'node:os';
 const adbPath = process.env.ADB || `${homedir()}/Library/Android/sdk/platform-tools/adb`;
 const serial = process.argv[2];
 const checkReader = process.argv.includes('--check-reader');
-const outputDir = checkReader ? 'test-results/iteration-rc32' : 'test-results/iteration-rc29';
+const outputDir = process.env.BUSVISION_REPORT_DIR || 'test-results/public-buses';
 if (!serial) throw new Error('Usage: node scripts/benchmark-public-buses.mjs SERIAL');
 const pkg = 'com.chessman.busvision2.recognizer';
 const adb = (...args) => execFileSync(adbPath, ['-s', serial, ...args], { timeout: 30000, maxBuffer: 12e6 });
 const rows = JSON.parse(readFileSync('test-assets/public-buses/manifest.json','utf8'));
-const selected = rows;
+// A synthetic number on a blank scene reproduces the detached-plate false announcement.
+const selected = [...rows, {file:'no-bus-number',expectedRoute:null}];
 adb('shell','am','start','-W','-n',`${pkg}/com.chessman.busvision2.MainActivity`);
 const pid = adb('shell','pidof',pkg).toString().trim().split(' ')[0];
 const port = adb('forward','tcp:0',`localabstract:webview_devtools_remote_${pid}`).toString().trim();
 let ws; let seq=0; const pending=new Map();
 function call(method,params={}) {return new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>{pending.delete(id);reject(new Error('CDP timeout'));},60000);pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}));});}
 async function evaluate(expression){const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
-const results=[];const events=[];
+// Controlled empty scene; camera preview, analysis transport and detector still run on the phone.
+async function measureSearch() {
+ const charge=()=>{
+   const state=adb('shell','dumpsys','battery').toString();
+   return {uAh:Number(state.match(/Charge counter:\s*(\d+)/)?.[1]) || null,
+     discharging:/status: 3\b/.test(state),temperature:Number(state.match(/temperature:\s*(\d+)/)?.[1])/10};
+ };
+ await evaluate(`(()=>{
+   const blank=document.createElement('canvas');blank.width=640;blank.height=480;
+   const ctx=blank.getContext('2d');ctx.fillStyle='#555';ctx.fillRect(0,0,640,480);
+   const draw=CanvasRenderingContext2D.prototype.drawImage;
+   CanvasRenderingContext2D.prototype.drawImage=function(src,...args){
+     const cameraJpeg=src instanceof HTMLImageElement && src.src.startsWith('data:image/jpeg;base64,');
+     if (cameraJpeg && args.length===2) return draw.call(this,blank,...args,src.width,src.height);
+     return draw.call(this,src instanceof HTMLVideoElement?blank:src,...args);
+   };
+   const bitmap=window.createImageBitmap?.bind(window);
+   if(bitmap) window.createImageBitmap=(src,...args)=>bitmap(src instanceof HTMLVideoElement?blank:src,...args);
+   const counts=window.__searchCounts={frames:0,bytes:0,ocr:0};
+   const original=Capacitor.nativePromise;
+   Capacitor.nativePromise=async function(plugin,method,...args){
+     if(plugin==='BusVisionNative' && method==='recognizeText')counts.ocr++;
+     const value=await original.call(this,plugin,method,...args);
+     if(method==='zoomFrame' && value.jpeg){counts.frames++;counts.bytes+=Math.floor(value.jpeg.length*3/4);}
+     return value;
+   };
+   const b=document.querySelector('.bv-auto-toggle');if(b.textContent.includes('開始'))b.click();
+ })()`);
+ await new Promise(r=>setTimeout(r,10000));
+ const sample=()=>evaluate("({...window.__searchCounts,visible:!document.hidden,ready:!!document.querySelector('.bv-video.ready')?.videoWidth,running:document.querySelector('.bv-auto-toggle')?.textContent.includes('暫停')})");
+ const before=await sample(), first=charge(), start=Date.now();
+ await new Promise(r=>setTimeout(r,60000));
+ const after=await sample(),last=charge();
+ if (![before,after].every(x=>x.visible && x.ready && x.running)) throw Error('Keep the app foreground during the search test');
+ const result={seconds:(Date.now()-start)/1000,ocr:after.ocr-before.ocr,frames:after.frames-before.frames,
+   jpegBytes:after.bytes-before.bytes,first,last,wholePhoneDischargeMah:first.discharging && last.discharging && first.uAh>last.uAh ? (first.uAh-last.uAh)/1000 : null};
+ mkdirSync(outputDir,{recursive:true});writeFileSync(outputDir+'/search.json',JSON.stringify(result,null,2));
+ console.log(JSON.stringify(result));
+}
+const results=[];
 try {
  const targets=await(await fetch(`http://127.0.0.1:${port}/json/list`)).json();
  const target=targets.find(t=>t.type==='page' && /^https?:\/\/localhost(?:\/|$)/.test(t.url));
  if(!target)throw new Error('App target missing');
  ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
- ws.onmessage=e=>{const m=JSON.parse(e.data),p=pending.get(m.id);if(m.method==='Runtime.consoleAPICalled'){const message=m.params.args.map(a=>a.value??a.description??'').join(' ');if(message.includes('BusVisionRecognizer'))events.push(message);}if(p){clearTimeout(p.timer);pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}};
- await call('Runtime.enable');
+ ws.onmessage=e=>{const m=JSON.parse(e.data),p=pending.get(m.id);if(p){clearTimeout(p.timer);pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}};
+ for(let i=0;i<60 && !await evaluate("!!document.querySelector('.bv-nav button')");i++) await new Promise(r=>setTimeout(r,150));
  await evaluate(`(()=>{const b=[...document.querySelectorAll('.bv-nav button')].find(b=>b.textContent.trim()==='辨識');b.click();})()`);
  await new Promise(r=>setTimeout(r,500));
  if (checkReader) {
@@ -36,14 +76,21 @@ try {
   })()`);
  }
  await evaluate(`(()=>{window.__bvSavedContext=localStorage.getItem('busvision.station.context.v1');localStorage.removeItem('busvision.station.context.v1');window.__bvOriginalNative=window.Capacitor.nativePromise;window.Capacitor.nativePromise=function(plugin,method,options){if(plugin==='Camera'&&method==='getPhoto')return Promise.resolve({webPath:window.__bvTestImage,format:'jpeg'});if(plugin==='Filesystem'&&method==='writeFile')return Promise.resolve({uri:'test-replay-not-saved'});if(plugin==='TextToSpeech'&&method==='speak')return Promise.resolve();return window.__bvOriginalNative.apply(this,arguments);};})()`);
- for(let round=0;round<2;round++)for(const sample of selected){
-  const base64=readFileSync(`test-assets/public-buses/${sample.file}`).toString('base64');
-  await evaluate(`window.__bvTestImage='data:image/jpeg;base64,${base64}'`);
-  const before=await evaluate(`JSON.parse(localStorage.getItem('busvision.recognition.timings.v1')||'[]').filter(r=>r.source==='gallery-photo-ocr').at(-1)?.at||''`),started=Date.now();
+ if(process.argv.includes('--search')) await measureSearch();
+ else for(let round=0;round<2;round++)for(const sample of selected){
+  if (sample.expectedRoute) {
+    const base64=readFileSync(`test-assets/public-buses/${sample.file}`).toString('base64');
+    await evaluate(`window.__bvTestImage='data:image/jpeg;base64,${base64}'`);
+  } else {
+    await evaluate(`(()=>{const c=document.createElement('canvas');c.width=640;c.height=480;
+      const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,640,480);x.fillStyle='#000';
+      x.font='bold 84px sans-serif';x.fillText('533',165,125);window.__bvTestImage=c.toDataURL('image/jpeg');})()`);
+  }
+  const before=await evaluate(`JSON.parse(localStorage.getItem('busvision.recognition.timings.v1')||'[]').filter(r=>r.source==='gallery-photo-ocr').at(-1)?.at||''`);
   await evaluate(`(()=>{if(document.visibilityState!=='visible')throw new Error('Keep phone unlocked and BusVision visible');const toggle=document.querySelector('#bv-actions-toggle');if(toggle?.getAttribute('aria-expanded')==='false')toggle.click();})()`);
-  await evaluate(`(()=>{[...document.querySelectorAll('.bv-rec-action-list button, .four-actions button')].find(b=>b.textContent.includes('匯入圖片')).click();})()`);
+  await evaluate(`(()=>{window.__bvStarted=Date.now();[...document.querySelectorAll('.bv-rec-action-list button, .four-actions button')].find(b=>b.textContent.includes('匯入圖片')).click();})()`);
   let result;
-  for(let j=0;j<80;j++){await new Promise(r=>setTimeout(r,500));result=await evaluate(`(()=>{const rows=JSON.parse(localStorage.getItem('busvision.recognition.timings.v1')||'[]').filter(r=>r.source==='gallery-photo-ocr');return rows.length && rows.at(-1)?.at!==${JSON.stringify(before)}?{timing:rows.at(-1),status:document.querySelector('.bv-status-toast')?.textContent,route:document.querySelector('.bv-result-card .route')?.textContent||null}:null;})()`);if(result)break;}
+  for(let j=0;j<800;j++){await new Promise(r=>setTimeout(r,50));result=await evaluate(`(()=>{const rows=JSON.parse(localStorage.getItem('busvision.recognition.timings.v1')||'[]').filter(r=>r.source==='gallery-photo-ocr');return rows.length && rows.at(-1)?.at!==${JSON.stringify(before)}?{wallMs:Date.now()-window.__bvStarted,timing:rows.at(-1),status:document.querySelector('.bv-status-toast')?.textContent,route:document.querySelector('.bv-result-card .route')?.textContent||null}:null;})()`);if(result)break;}
   if(!result)throw new Error('No completed recognition within 40 seconds');
   await new Promise(r=>setTimeout(r,100));
   Object.assign(result,await evaluate(`({status:document.querySelector('.bv-status-toast')?.textContent,route:document.querySelector('.bv-result-card .route')?.textContent||null})`));
@@ -51,14 +98,17 @@ try {
    const { nodes } = await call('Accessibility.getFullAXTree');
    const statusNode = nodes.find(node => !node.ignored && node.role?.value === 'status');
    result.readerAnnouncement = await evaluate("document.querySelector('.bv-sr-only[role=status]')?.textContent");
-   result.readerAnnouncementVerified = Boolean(statusNode && result.readerAnnouncement === `辨識到 ${result.route}`);
+   result.readerAnnouncementVerified = Boolean(statusNode && result.readerAnnouncement?.includes(result.route));
    if (!result.readerAnnouncementVerified) process.exitCode = 1;
   }
-  results.push({file:sample.file,round:round+1,expected:sample.expectedRoute,exactMatch:result.route===sample.expectedRoute,wallMs:Date.now()-started,...result});console.log(JSON.stringify(results.at(-1)));
+  const announced=result.timing.outcome==='recognized' ? result.route : null;
+  results.push({file:sample.file,round:round+1,expected:sample.expectedRoute,announced,exactMatch:announced===sample.expectedRoute,...result});console.log(JSON.stringify(results.at(-1)));
+  if(process.argv.includes('--assert') && (announced && announced!==sample.expectedRoute ||
+    sample.expectedRoute==='208' && announced!=='208')) process.exitCode=1;
  }
 }finally{
  if(ws?.readyState===1){await evaluate(`(()=>{if(window.__bvOriginalNative){window.Capacitor.nativePromise=window.__bvOriginalNative;delete window.__bvOriginalNative;}delete window.__bvTestImage;if(window.__bvSavedContext)localStorage.setItem('busvision.station.context.v1',window.__bvSavedContext);delete window.__bvSavedContext;if(window.__bvVoicePreference==='true')document.querySelector('[aria-label="App 語音報讀"]')?.click();delete window.__bvVoicePreference;location.reload();})()`).catch(()=>{});}
  ws?.close();for(const p of pending.values())clearTimeout(p.timer);adb('forward','--remove',`tcp:${port}`);
  if(checkReader && !results.some(r=>r.readerAnnouncementVerified))process.exitCode=1;
- mkdirSync(outputDir,{recursive:true});writeFileSync(`${outputDir}/public-photo-benchmark.json`,JSON.stringify({date:new Date().toISOString(),scope:'3 public licensed still images, 2 sequential rounds, production gallery pipeline; native picker, speech and persistence stubbed; station context disabled; assistant visual labels, no independent double annotation; not a representative accuracy or field latency study',results,events},null,2));
+ if(results.length) { mkdirSync(outputDir,{recursive:true});writeFileSync(`${outputDir}/public-photo-benchmark.json`,JSON.stringify({date:new Date().toISOString(),scope:'3 public licensed still images and 1 synthetic no-bus number, 2 sequential rounds, production gallery pipeline; native picker, speech and persistence stubbed; station context disabled; assistant visual labels, no independent double annotation; not a representative accuracy or field latency study',results},null,2)); }
 }

@@ -28,7 +28,13 @@ async function readImageBase64(path) {
   }
 }
 
-function compactLogForDiagnostics(item) {
+function boxCoordinates(box) {
+  if (!box) return null;
+  const {x,y,w,h,score}=box;
+  return {x,y,w,h,score};
+}
+
+function compactLogForDiagnostics(item,includeImages) {
   return {
     id: item.id,
     createdAtMs: item.createdAtMs,
@@ -42,12 +48,10 @@ function compactLogForDiagnostics(item) {
     searchSource: item.searchSource || null,
     frameWidth: item.frameWidth || item.imageWidth || null,
     frameHeight: item.frameHeight || item.imageHeight || null,
-    imagePath: item.imagePath,
-    cropPath: item.cropPath,
-    ocrRawText: item.ocrRawText,
+    ...(includeImages ? {imagePath:item.imagePath, cropPath:item.cropPath, ocrRawText:item.ocrRawText} : {}),
     busBox: item.busBox,
-    panelBox: item.panelBox,
-    allCandidates: item.allCandidates || [],
+    panelBox: includeImages ? item.panelBox : boxCoordinates(item.panelBox),
+    allCandidates: includeImages ? item.allCandidates || [] : (item.allCandidates || []).map(boxCoordinates),
     isNight: item.isNight,
     isConfirmed: item.isConfirmed,
   };
@@ -55,6 +59,7 @@ function compactLogForDiagnostics(item) {
 
 export default function RecognitionLogs() {
   const [logs, setLogs] = useState([]);
+  const [includeImages,setIncludeImages]=useState(false);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState(null);
@@ -118,7 +123,7 @@ export default function RecognitionLogs() {
 
   const exportLogs = async () => {
     const sorted = [...logs].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-    const withImages = sorted.slice(0, DIAGNOSTIC_IMAGE_LIMIT);
+    const withImages = includeImages ? sorted.slice(0, DIAGNOSTIC_IMAGE_LIMIT) : [];
     const imageBundles = [];
 
     for (const item of withImages) {
@@ -139,14 +144,14 @@ export default function RecognitionLogs() {
       exportVersion: DIAGNOSTIC_EXPORT_VERSION,
       recognitionAttempts: readRecognitionTelemetry(),
       exportedAt: new Date().toISOString(),
-      note: '此檔案包含辨識紀錄、候選框座標、OCR 原文，以及最近紀錄的完整影像與裁切影像 base64，供演算法除錯使用。',
+      note: includeImages ? '包含辨識紀錄、OCR 原文與所選的診斷影像。' : '包含路線結果、候選區座標與分析耗時。',
       summary: {
         totalLogs: logs.length,
         exportedImageLogs: imageBundles.length,
         diagnosticImageLimit: DIAGNOSTIC_IMAGE_LIMIT,
         confirmedLogs: logs.filter((x) => x.isConfirmed).length,
       },
-      logs: sorted.map(compactLogForDiagnostics),
+      logs: sorted.map(item=>compactLogForDiagnostics(item,includeImages)),
       imageBundles,
     };
 
@@ -154,7 +159,7 @@ export default function RecognitionLogs() {
     await Filesystem.writeFile({ path: `${FOLDER_NAME}/${filename}`, directory: Directory.Data, encoding: Encoding.UTF8, data: JSON.stringify(payload, null, 2), recursive: true });
     try {
       const uri = await Filesystem.getUri({ directory: Directory.Data, path: `${FOLDER_NAME}/${filename}` });
-      await Share.share({ title: 'BusVision 除錯資料包', text: 'BusVision recognition diagnostics with frame/crop images', url: uri.uri, dialogTitle: '匯出除錯資料包' });
+      await Share.share({ title: 'BusVision 除錯資料包', text: includeImages ? '含影像的 BusVision 診斷資料' : 'BusVision 診斷資料', url: uri.uri, dialogTitle: '匯出除錯資料包' });
     } catch {
       alert(`已匯出除錯資料包：${filename}`);
     }
@@ -185,7 +190,7 @@ export default function RecognitionLogs() {
       <header className="bv-topbar">
         <div>
           <div className="bv-title">辨識資料庫</div>
-          <div className="bv-subtitle">每次辨識會留下原始 OCR、候選框、裁切圖；匯出按鈕會打包圖片與座標供除錯。</div>
+          <div className="bv-subtitle">匯出包含路線結果、候選區座標與分析耗時。</div>
         </div>
         <button className="bv-small-btn" onClick={load}>重新整理</button>
       </header>
@@ -193,6 +198,7 @@ export default function RecognitionLogs() {
 
       <div className="bv-log-tools">
         <input aria-label="搜尋路線" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜尋 932 / F512 / OCR 原文" />
+        <label><input type="checkbox" checked={includeImages} onChange={e=>setIncludeImages(e.target.checked)}/> 匯出時附上照片與 OCR 原文</label>
         <button onClick={() => exportLogs().catch((error) => setError(`匯出紀錄失敗：${error?.message || error}`))}>匯出除錯資料包</button>
         <button className="danger" onClick={clearLogs}>清空</button>
       </div>

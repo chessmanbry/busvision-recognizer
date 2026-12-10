@@ -40,9 +40,9 @@ export function startField(options) {
 }
 export function fieldEvent(kind, details={}) {
   const session = current;
+  if (!session) return;
   const row = {at:new Date().toISOString(),kind,...details};
   console.info('[BusVisionField] '+JSON.stringify(row));
-  if (!session) return;
   void enqueue(async () => {
     const seq = session.count, part = Math.floor(seq/100);
     await Filesystem.appendFile({...utf8,path:pathFor(session.id,partName(part)),data:JSON.stringify({...row,seq})+'\n'});

@@ -2,7 +2,7 @@
 
 **BusVision Bus Route Recognizer**
 
-Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本為 2.0.0-rc.33，版本碼 33。Android 從桌面開啟、從其他頁面切到「辨識」，或設定站點返回時，都會開啟後鏡頭並開始自動辨識。首次使用須允許相機權限。「暫停自動」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從系統背景回到仍開著的辨識頁時，可按「自動辨識」恢復。
+Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本為 2.0.0-rc.42，版本碼 42。Android 從桌面開啟、從其他頁面切到「辨識」，或設定站點返回時，都會開啟後鏡頭並開始自動辨識。首次使用須允許相機權限。「暫停自動」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從系統背景回到仍開著的辨識頁時，可按「自動辨識」恢復。
 
 ## 公車查詢與站點輔助
 
@@ -67,7 +67,24 @@ Android 辨識頁左上角的「附近站牌」會要求定位權限，並使用
 
 ## 辨識流程
 
-Android 先使用原生 OCR 讀取整張影像，需要時再擷取最多三個 LED 區域。條件不足的候選不報讀。自動模式會等兩次一致的候選。最近 100 次分析的耗時可以從辨識紀錄匯出，原有除錯匯出可能包含使用者照片。
+rc.42 共用離線 COCO-SSD 的 bus 類別與 0.55 門檻。立即辨識、拍照、匯入與影片回放先在同一影格定位車體，再裁出車頭上方或側窗的燈牌區。未定位到公車時，OCR 呼叫數為零。自動模式追蹤每輛車的獨立讀值；相交時清除證據。照片出現多輛車時會提示重新對準。
+
+自動取景預設啟用。連續兩張影格找到同一輛公車後，預覽跟隨車體位置與大小。分析仍看完整視野。手勢或倍率滑桿可切到手動，按「自動取景」可恢復。Android 使用 CameraX 原生預覽；搜尋時只傳最長邊 320 像素的縮圖。車體確認後才取回同一影格的高解析度資料，讀取紅色或琥珀色燈牌。支援手動感光元件的裝置會以自動測光估算感光度，優先嘗試 1/250 秒或更短的曝光，漏讀時交替嘗試 1/120 秒。光線或硬體條件不足時交回相機自動曝光。不同車款的 LED 掃描頻率仍需外場驗證。
+
+Android 停用明文流量、系統備份及資料轉移。匯出辨識紀錄預設只含分析資料，可勾選附上相片與 OCR 原文。Android 發布用 manifest 排除相機診斷 Activity；本倉庫的 APK 提供開發實機測試。
+
+### 回歸與效能重播
+
+`npm test` 執行辨識、站點、候車目標與紀錄回歸。歷史案例在 `tests/fixtures/recognition-history.json`；相簿實機樣本的來源與授權在 `test-assets/public-buses/manifest.json`。外場雙機記錄器可用 `python3 -m unittest discover -s scripts/field` 測試。獨立資料蒐集器在 `server/` 內執行 `npm ci && npm test`。
+
+已安裝測試 APK 的手機可透過下列指令進行配對重播。將 SERIAL 替換為手機序號，兩版使用不同的輸出資料夾。`--assert` 會檢查已知的 208 正例及錯報。報告逐筆列出漏讀。第一輪包含模型載入，照片讀取、語音與儲存以測試替身隔離。空場景測試預熱 10 秒，量測 60 秒的 OCR 次數、傳輸量與整機電量計變化。
+
+```sh
+BUSVISION_REPORT_DIR=test-results/rc42 node scripts/benchmark-public-buses.mjs SERIAL --assert
+BUSVISION_REPORT_DIR=test-results/rc42 node scripts/benchmark-public-buses.mjs SERIAL --search
+node scripts/test-android-alignment.mjs SERIAL --moving
+```
+
 
 ## 本次修正與驗證範圍
 

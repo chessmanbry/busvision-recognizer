@@ -35,12 +35,15 @@ public class BusVisionNativePlugin extends Plugin {
   private void openZoom(PluginCall call){getActivity().runOnUiThread(()->{
     if(frames==null)frames=new ZoomFrames(getActivity());frames.start(call);
   });}
-  @PluginMethod public void layoutZoomPreview(PluginCall call){getActivity().runOnUiThread(()->{if(frames!=null)frames.layout(call);else call.resolve();});}
+  @PluginMethod public void layoutZoomPreview(PluginCall call){getActivity().runOnUiThread(()->{if(frames!=null && frames.owns(call))frames.layout(call);else call.resolve();});}
   @PluginMethod public void zoomFrame(PluginCall call){if(frames==null)call.resolve(new JSObject());else frames.frame(call);}
   @PluginMethod public void setCameraRatio(PluginCall call){getActivity().runOnUiThread(()->{
-    if(frames==null)call.reject("camera closed");else frames.zoom(call.getFloat("ratio",1f),call);
+    if(frames==null || !frames.owns(call))call.reject("camera closed");else frames.zoom(call.getFloat("ratio",1f),call);
   });}
-  @PluginMethod public void stopZoomCamera(PluginCall call){getActivity().runOnUiThread(()->{if(frames!=null)frames.stop();call.resolve();});}
+  @PluginMethod public void setLedExposure(PluginCall call){getActivity().runOnUiThread(()->{
+    if(frames==null)call.reject("camera closed");else frames.exposure(call);
+  });}
+  @PluginMethod public void stopZoomCamera(PluginCall call){getActivity().runOnUiThread(()->{if(frames!=null && frames.owns(call))frames.stop();call.resolve();});}
   @Override protected void handleOnPause(){super.handleOnPause();getActivity().runOnUiThread(()->{if(frames!=null)frames.stop();});}
   private NativeCameraHost host;
   private final java.util.concurrent.atomic.AtomicBoolean ocrBusy = new java.util.concurrent.atomic.AtomicBoolean(false);

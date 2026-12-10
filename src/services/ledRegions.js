@@ -1,4 +1,9 @@
 // Locate connected red/amber LED strokes; no route-specific templates or digit substitutions.
+export function lampSignal(r,g,b) {
+  // Red and amber emitters both separate from blue. A red-minus-green filter erases amber.
+  return r>=g*.95 ? Math.max(0,r-b) : 0;
+}
+
 export function findLedRegions(d, W, H, sideSign=false) {
   const mask = new Uint8Array(W * H),
     dil = new Uint8Array(W * H),
@@ -10,7 +15,7 @@ export function findLedRegions(d, W, H, sideSign=false) {
       const r = d[i],
         g = d[i + 1],
         b = d[i + 2];
-      if (r > 110 && r > g * 1.4 && r > b * 1.2 && r - g > 35) {
+      if (r > 110 && lampSignal(r,g,b)>45) {
         mask[y * W + x] = 1;
         for (let yy = Math.max(0, y - 2); yy <= Math.min(H - 1, y + 2); yy++)
           for (let xx = Math.max(0, x - 2); xx <= Math.min(W - 1, x + 2); xx++)

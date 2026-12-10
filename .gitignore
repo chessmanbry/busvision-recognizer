@@ -57,3 +57,8 @@ ios/DerivedData/
 # Local device test reports
 test-results/
 __pycache__/
+
+# Locally collected field media and signing material
+server/data/
+*.keystore
+*.jks

@@ -28,3 +28,11 @@ test('target stores city, direction and stop, expires after two hours and can ca
  clearWaitingTarget(); assert.equal(readWaitingTarget(),null);
  delete globalThis.localStorage;
 });
+
+test('matching route numbers do not confirm the boarding direction',async()=>{
+  const {targetAnnouncement}=await import('../src/services/waitingTarget.js');
+  const target={routeName:'208',destination:'大直'};
+  assert.equal(targetAnnouncement('208','',target),'候車路線號碼符合 208，方向待確認');
+  assert.equal(targetAnnouncement('208','中和',target),'候車路線號碼符合 208，往中和');
+  assert.equal(targetAnnouncement('208','大直',target),'你要搭的 208，往大直');
+});

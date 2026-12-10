@@ -1,6 +1,10 @@
 package com.chessman.busvision2.busvisionnative;
 
-import android.graphics.Bitmap;
+import android.util.Range;
+import androidx.camera.camera2.interop.Camera2CameraControl;
+import androidx.camera.camera2.interop.Camera2CameraInfo;
+import androidx.camera.camera2.interop.CaptureRequestOptions;
+import java.util.concurrent.atomic.AtomicBoolean;
 import android.hardware.camera2.*;
 import android.util.Base64;
 import android.util.Size;
@@ -10,7 +14,6 @@ import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.core.content.ContextCompat;
 import androidx.lifecycle.LifecycleOwner;
 import com.getcapacitor.*;
-import java.io.ByteArrayOutputStream;
 import java.util.concurrent.*;
 
 final class ZoomFrames {
@@ -36,12 +39,61 @@ final class ZoomFrames {
     private ImageAnalysis analysis;
     private volatile JSObject latest;
     private volatile String lens = "";
-    private long generation;
+    private volatile long generation;
+    private volatile String session="";
+    private final AtomicBoolean requested=new AtomicBoolean();
+    private final AtomicBoolean searchRequested=new AtomicBoolean();
+    private final SearchImage searchImage=new SearchImage(), previewImage=new SearchImage();
+    private volatile JSObject latestSearch;
+    private volatile long autoTime, actualTime, lastAutoAt;
+    private volatile int autoIso, frameBytes;
+    private static long now(){return android.os.SystemClock.elapsedRealtime();}
+    boolean owns(PluginCall call){return !session.isEmpty() && session.equals(call.getString("session"));}
+    void exposure(PluginCall call){
+        if(camera==null || !owns(call)){call.reject("camera closed");return;}
+        var control=Camera2CameraControl.from(camera.getCameraControl());
+        String mode=call.getString("mode","auto");
+        var info=Camera2CameraInfo.from(camera.getCameraInfo());
+        Range<Long> times=info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE);
+        Range<Integer> isos=info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE);
+        int[] capabilities=info.getCameraCharacteristic(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+        boolean manual=capabilities!=null && java.util.Arrays.stream(capabilities)
+            .anyMatch(c->c==CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR);
+        long metered=autoTime;
+        long target=mode.equals("flicker") ? 8_333_333L : Math.min(4_000_000L,metered);
+        var options=new CaptureRequestOptions.Builder();
+        if (!mode.equals("auto") && manual && times!=null && isos!=null && metered>0 && autoIso>0 &&
+                now()-lastAutoAt<6000 && target>0) {
+            long time=times.clamp(target);
+            long iso=Math.round(autoIso*(double)metered/time);
+            if (iso<=isos.getUpper()) {
+                options.setCaptureRequestOption(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_OFF);
+                options.setCaptureRequestOption(CaptureRequest.SENSOR_EXPOSURE_TIME,time);
+                options.setCaptureRequestOption(CaptureRequest.SENSOR_SENSITIVITY,isos.clamp((int)iso));
+            }
+        }
+        var task=control.setCaptureRequestOptions(options.build());
+        task.addListener(()->{try{task.get();call.resolve();}catch(Exception e){
+            if(owns(call)) control.clearCaptureRequestOptions();
+            call.reject("camera exposure unavailable",e);
+        }},main);
+    }
+
+    private JSObject packet(SearchImage image,boolean small){
+        byte[] bytes=image.jpeg(small);
+        JSObject data=new JSObject();
+        data.put("jpeg",Base64.encodeToString(bytes,Base64.NO_WRAP));data.put("rotation",image.rotation);
+        data.put("displayed",displayed);data.put("seq",image.seq);data.put("lens",lens);
+        frameBytes=bytes.length;
+        return data;
+    }
     ZoomFrames(android.app.Activity activity) {
         this.activity=activity; main=ContextCompat.getMainExecutor(activity);
     }
     void start(PluginCall call) {
         stop();
+        session=call.getString("session","");
+        if(session.isEmpty()){call.reject("camera session required");return;}
         long request=generation;
         var future=ProcessCameraProvider.getInstance(activity);
         future.addListener(()->{
@@ -58,9 +110,18 @@ final class ZoomFrames {
                         return limited.isEmpty()?sizes:limited;
                     }).build();
                 var builder=new ImageAnalysis.Builder().setResolutionSelector(selector)
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_NV21)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST);
                 new Camera2Interop.Extender<>(builder).setSessionCaptureCallback(new CameraCaptureSession.CaptureCallback(){
                     @Override public void onCaptureCompleted(CameraCaptureSession session,CaptureRequest req,TotalCaptureResult result){
+                        if(request!=generation)return;
+                        Long time=result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+                        Integer iso=result.get(CaptureResult.SENSOR_SENSITIVITY);
+                        if(time!=null) actualTime=time;
+                        if(time!=null && iso!=null && !Integer.valueOf(CaptureRequest.CONTROL_AE_MODE_OFF)
+                                .equals(result.get(CaptureResult.CONTROL_AE_MODE))){
+                            autoIso=iso;autoTime=time;lastAutoAt=now();
+                        }
                         if(android.os.Build.VERSION.SDK_INT>=29){
                             String id=result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
                             if(id!=null) lens=id;
@@ -75,24 +136,20 @@ final class ZoomFrames {
                 preview.setSurfaceProvider(view.getSurfaceProvider());
                 camera=provider.bindToLifecycle((LifecycleOwner)activity,CameraSelector.DEFAULT_BACK_CAMERA,preview,analysis);
                 analysis.setAnalyzer(worker,new ImageAnalysis.Analyzer(){
-                    long last;
                     @Override public void analyze(ImageProxy frame){
                         try {
-                            long now=android.os.SystemClock.elapsedRealtime();
-                            if(now-last<130)return;
-                            last=now;
-                            Bitmap bmp=frame.toBitmap();
-                            ByteArrayOutputStream out=new ByteArrayOutputStream();
-                            bmp.compress(Bitmap.CompressFormat.JPEG,90,out);bmp.recycle();
-                            JSObject data=new JSObject();
-                            data.put("jpeg",Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP));
-                            data.put("rotation",frame.getImageInfo().getRotationDegrees());
-                            data.put("displayed",displayed);data.put("seq",now);data.put("lens",lens);
-                            latest=data;
+                            if(request!=generation)return;
+                            boolean search=searchRequested.getAndSet(false), full=requested.getAndSet(false);
+                            if(!search && !full)return;
+                            SearchImage image=search ? searchImage : previewImage;
+                            image.read(frame,now());
+                            JSObject small=search ? packet(image,true) : null, large=full ? packet(image,false) : null;
+                            if(request==generation){if(search)latestSearch=small;if(full)latest=large;}
                         } finally {frame.close();}
                     }
                 });
                 JSObject info=new JSObject();
+                info.put("searchThumbnails",true);
                 info.put("max",camera.getCameraInfo().getZoomState().getValue().getMaxZoomRatio());
                 call.resolve(info);
             }catch(Exception e){stop();call.reject("camera start failed",e);}
@@ -103,7 +160,36 @@ final class ZoomFrames {
         var task=camera.getCameraControl().setZoomRatio(ratio);
         task.addListener(()->{try{task.get();call.resolve();}catch(Exception e){call.reject("zoom failed",e);}},main);
     }
-    void frame(PluginCall call){ JSObject f=latest;call.resolve(f==null || f.optLong("seq")==call.getLong("after",-1L)?new JSObject():f); }
-    void stop(){generation++;if(analysis!=null && provider!=null){analysis.clearAnalyzer();if(preview!=null)provider.unbind(preview,analysis);else provider.unbind(analysis);}preview=null;view=null;analysis=null;camera=null;latest=null;lens="";}
+    void frame(PluginCall call){
+        if(!owns(call)){
+            // Diagnostic counters are sufficient for the debug device test.
+            JSObject stats=new JSObject();stats.put("displayed",displayed);stats.put("lens",lens);
+            stats.put("bytes",frameBytes);stats.put("exposureNs",actualTime);call.resolve(stats);return;
+        }
+        Long captured=call.getLong("captured");
+        if(captured!=null){
+            long request=generation;
+            worker.execute(()->{
+                if(request!=generation || captured!=searchImage.seq){call.reject("search frame expired");return;}
+                JSObject data=packet(searchImage,false);
+                if(request==generation)call.resolve(data);else call.reject("camera closed");
+            });return;
+        }
+        boolean search=Boolean.TRUE.equals(call.getBoolean("search",false));
+        JSObject f=search ? latestSearch : latest;
+        long seq=f==null ? -1 : f.optLong("seq");
+        if(f!=null && seq>call.getLong("after",-1L) && now()-seq<400){call.resolve(f);return;}
+        (search ? searchRequested : requested).set(true);call.resolve(new JSObject());
+    }
+    void stop(){
+        generation++;session="";requested.set(false);searchRequested.set(false);latestSearch=null;
+        if(analysis!=null && provider!=null){
+            analysis.clearAnalyzer();
+            if(preview!=null)provider.unbind(preview,analysis);else provider.unbind(analysis);
+        }
+        if(view!=null)view.setFrameUpdateListener(main,null);
+        preview=null;view=null;analysis=null;camera=null;latest=null;lens="";
+        autoTime=0;lastAutoAt=0;actualTime=0;autoIso=0;frameBytes=0;
+    }
     void destroy(){stop();worker.shutdown();}
 }
