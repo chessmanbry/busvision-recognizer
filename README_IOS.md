@@ -1,10 +1,28 @@
-# BusVision iPhone 測試版（2.0.0，build 40）
+# BusVision iPhone 測試版（2.0.0，build 44）
 
-此版在 iPhone 16e 上以 AVFoundation 提供直向預覽與相機變焦，以 Apple Vision 讀取文字。首頁與切回辨識分頁會自動開始辨識。附近站牌需要使用期間的定位權限。路線查詢、候車目標、震動、語音與辨識紀錄沿用跨平台介面。
+build 44 使用 AVFoundation 提供直向預覽與變焦。取像先輸出 320 像素縮圖，穩定找到公車後才由同一個像素緩衝區取回高解析度燈牌交給 Apple Vision。自動取景與 Android 使用同一套車體追蹤規則。支援自訂曝光的裝置會依現場測光嘗試短曝光與抗條紋曝光。支援的 iPhone 會選用包含超廣角的後置相機組，從其最小倍率搜尋。前方與側窗 LED 均使用共用的像素定位與斜拍校正，再由 Apple Vision 讀取燈牌裁切。首頁與切回辨識分頁會自動開始辨識。附近站牌需要使用期間的定位權限。路線查詢、候車目標、震動、語音與辨識紀錄沿用跨平台介面。
 
 建置前執行 `npm ci` 和 `npm run ios:sync`，用 Xcode 開啟 `ios/App/App.xcodeproj`，選擇開發 Team 和實機。若要驗證自動辨識，在 Debug scheme 的啟動參數加上 `--busvision-smoke`。在 Xcode 主控台搜尋 `BV_SMOKE`，可看到啟動後第 3、10、20、35 秒的預覽尺寸、當次自動辨識次數和最近一輪結果。把手機保持解鎖並允許相機。測試紀錄僅輸出統計。
 
-以下為先前版本的開發紀錄。
+## 下載與驗證
+
+在 Mac 上下載並解壓縮 `BusVision-iOS-2.0.0-rc.44-Simulator.zip`。先在 Xcode 開啟一台 iPhone 模擬器，再於解壓縮目錄執行下列指令。[GitHub iOS build 44 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/ios-v2.0.0-rc.44)
+
+```sh
+xcrun simctl install booted App.app
+xcrun simctl launch booted com.chessman.busvision2.recognizer
+```
+
+本機使用 Xcode 27.2 完成 iPhone arm64 無簽章編譯，以及 arm64 和 x86_64 模擬器編譯。發布 ZIP 已解壓並在 iPhone 17 Pro、iOS 26.5 模擬器上安裝及啟動。啟動測試確認辨識首頁載入。實際廣角視野、快門、移動公車讀牌、耗電與 VoiceOver 體驗留待 iPhone 實機驗證。
+
+## 定期更新
+
+共用辨識程式、iOS 專案或版本號更新到 `main` 時，GitHub Actions 會執行回歸測試、編譯 iPhone 與模擬器，並檢查包內的離線模型。另排程在每週一台北時間 09:17 重跑。平時可從 Actions 下載當次模擬器產物，保留 14 天。[iOS 建置紀錄](https://github.com/chessmanbry/busvision-recognizer/actions/workflows/ios.yml)
+
+當符合 `v<package.json 版本>` 或 `ios-v<package.json 版本>` 的 GitHub Release 發布時，成功的建置會附上該版模擬器 ZIP。同一版本的 Android versionCode 用作 iOS build 號。本機可用 `npm ci`、`npm run ios:sync`、`bash scripts/package-ios.sh /tmp/busvision-ios-build /tmp/busvision-ios-packages` 重現兩種編譯及封裝。
+
+<details>
+<summary>先前版本的開發與驗收紀錄（rc.28）</summary>
 
 # iOS 測試版 2.0.0 rc 28
 
@@ -69,4 +87,6 @@ iOS 適配並未更換辨識模型，不能由建置成功推定辨識速度或�
 - [Swift Package Manager](https://capacitorjs.com/docs/ios/spm)
 - [Camera 權限](https://capacitorjs.com/docs/apis/camera)
 - [Filesystem 隱私清單](https://capacitorjs.com/docs/apis/filesystem)
+
+</details>
 - [Preferences 隱私清單](https://capacitorjs.com/docs/apis/preferences)

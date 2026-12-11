@@ -14,6 +14,8 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private var token = ""
     private var sequence = 0
     private var latest: CVPixelBuffer?
+    private var searchBuffer: CVPixelBuffer?
+    private var searchSequence = -1
     // Preview views are accessed only on the main queue.
     private var preview: AVCaptureVideoPreviewLayer?
     private var container: UIView?
@@ -33,6 +35,8 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         session = nil
         device = nil
         latest = nil
+        searchBuffer = nil
+        searchSequence = -1
         token = ""
         DispatchQueue.main.async {
             self.container?.removeFromSuperview()
@@ -52,7 +56,7 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             func configure(_ granted: Bool) {
                 self.queue.async {
                     guard self.token == token, granted else { call.reject("Camera cancelled or permission denied"); return }
-                    let types: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualCamera, .builtInDualWideCamera, .builtInWideAngleCamera]
+                    let types: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
                     guard let device = types.lazy.compactMap({ AVCaptureDevice.default($0, for: .video, position: .back) }).first else {
                         call.reject("No rear camera")
                         return
@@ -69,10 +73,11 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                         session.addOutput(output)
                         if session.canSetSessionPreset(.hd1920x1080) { session.sessionPreset = .hd1920x1080 }
                         let wideIndex = device.constituentDevices.firstIndex { $0.deviceType == .builtInWideAngleCamera } ?? 0
-                        let base = wideIndex > 0 ? CGFloat(device.virtualDeviceSwitchOverVideoZoomFactors[wideIndex - 1].doubleValue) : 1
+                        let switchPoints = device.virtualDeviceSwitchOverVideoZoomFactors
+                        let base = switchPoints.indices.contains(wideIndex - 1) ? CGFloat(switchPoints[wideIndex - 1].doubleValue) : 1
                         self.baseZoom = base
                         try device.lockForConfiguration()
-                        device.videoZoomFactor = base
+                        device.videoZoomFactor = device.minAvailableVideoZoomFactor
                         if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
                         if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
                         device.unlockForConfiguration()
@@ -82,11 +87,12 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                         self.device = device
                         DispatchQueue.main.async {
                             let layer = AVCaptureVideoPreviewLayer(session: session)
-                            layer.videoGravity = .resizeAspectFill
+                            layer.videoGravity = .resizeAspect
                             layer.connection?.videoOrientation = .portrait
                             let view = UIView()
                             view.isUserInteractionEnabled = false
                             view.accessibilityElementsHidden = true
+                            view.accessibilityIdentifier = token
                             view.clipsToBounds = true
                             webView.isOpaque = false
                             webView.backgroundColor = .clear
@@ -97,7 +103,9 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                             self.preview = layer
                         }
                         session.startRunning()
-                        call.resolve(["max": min(15, device.maxAvailableVideoZoomFactor / base)])
+                        let widest = device.minAvailableVideoZoomFactor / base
+                        call.resolve(["min": widest, "initial": widest,
+                                      "max": min(15, device.maxAvailableVideoZoomFactor / base), "searchThumbnails": true])
                     } catch { self.close(); call.reject("Camera setup failed", nil, error) }
                 }
             }
@@ -117,15 +125,59 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
 
     func frame(_ call: CAPPluginCall) {
         queue.async {
-            guard self.token == call.getString("session"), let buffer = self.latest,
-                  self.sequence != call.getInt("after") else { call.resolve(); return }
-            guard let jpeg = self.context.jpegRepresentation(of: CIImage(cvPixelBuffer: buffer), colorSpace: self.colorSpace,
-                options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: 0.9]) else {
-                call.reject("Camera JPEG unavailable")
-                return
+            guard self.token == call.getString("session") else { call.reject("Camera closed"); return }
+            let small = call.getBool("search") == true
+            let buffer: CVPixelBuffer
+            let seq: Int
+            if let captured = call.getInt("captured") {
+                guard captured == self.searchSequence, let saved = self.searchBuffer else {
+                    call.reject("Search frame expired"); return
+                }
+                buffer = saved
+                seq = captured
+            } else {
+                guard let latest = self.latest, self.sequence != call.getInt("after") else { call.resolve(); return }
+                buffer = latest
+                seq = self.sequence
+                if small { self.searchBuffer = buffer; self.searchSequence = seq }
             }
-            call.resolve(["jpeg": jpeg.base64EncodedString(), "seq": self.sequence, "rotation": 0,
+            var image = CIImage(cvPixelBuffer: buffer)
+            if small {
+                let scale = min(1, 320 / max(image.extent.width, image.extent.height))
+                image = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            }
+            let options: [CIImageRepresentationOption: Any] = [
+                kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: small ? 0.78 : 0.9
+            ]
+            guard let jpeg = self.context.jpegRepresentation(of: image, colorSpace: self.colorSpace, options: options) else {
+                call.reject("Camera JPEG unavailable"); return
+            }
+            call.resolve(["jpeg": jpeg.base64EncodedString(), "seq": seq, "rotation": 0,
                           "lens": self.device?.localizedName ?? ""])
+        }
+    }
+
+    func exposure(_ call: CAPPluginCall) {
+        queue.async {
+            guard self.token == call.getString("session"), let d = self.device else { call.reject("Camera closed"); return }
+            do {
+                try d.lockForConfiguration()
+                defer { d.unlockForConfiguration() }
+                let mode = call.getString("mode") ?? "auto"
+                let format = d.activeFormat
+                let metered = CMTimeGetSeconds(d.exposureDuration)
+                let proposed = mode == "flicker" ? 1.0/120 : min(1.0/250, metered)
+                let seconds = min(CMTimeGetSeconds(format.maxExposureDuration), max(CMTimeGetSeconds(format.minExposureDuration), proposed))
+                let iso = d.iso * Float(metered/seconds)
+                if mode != "auto", d.isExposureModeSupported(.custom), seconds.isFinite, seconds > 0,
+                   iso.isFinite, iso > 0, iso <= format.maxISO {
+                    d.setExposureModeCustom(duration: CMTime(seconds: seconds, preferredTimescale: 1_000_000_000),
+                                            iso: max(format.minISO, iso), completionHandler: nil)
+                } else if d.isExposureModeSupported(.continuousAutoExposure) {
+                    d.exposureMode = .continuousAutoExposure
+                }
+                call.resolve()
+            } catch { call.reject("Camera exposure unavailable", nil, error) }
         }
     }
 
@@ -142,7 +194,7 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     func layout(_ call: CAPPluginCall, webView: WKWebView?) {
-        guard let webView, let container, let preview else { call.resolve(); return }
+        guard let webView, let container, let preview, container.accessibilityIdentifier == call.getString("session") else { call.resolve(); return }
         let scale = webView.bounds.width / CGFloat(max(1, call.getDouble("viewport") ?? 1))
         func points(_ key: String) -> CGFloat { CGFloat(call.getDouble(key) ?? 0) * scale }
         container.frame = webView.convert(CGRect(x: points("x"), y: points("y"), width: points("width"), height: points("height")), to: webView.superview)

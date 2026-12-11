@@ -17,6 +17,21 @@ BUSVISION_REPORT_DIR=test-results/led node scripts/benchmark-public-buses.mjs SE
 BUSVISION_REPORT_DIR=test-results/lens node scripts/benchmark-public-buses.mjs SERIAL --wide
 ```
 
+### Galaxy S22 Ultra 實測
+
+rc.41 與 rc.44 在同一支手機上重播相同的三張公車照片及一張只有數字 533 的空場景，每張兩輪。計時從按下匯入至 App 記錄該次結果，包括影像解碼、車體辨識與燈牌 OCR。選圖器、寫檔及語音使用測試替身。第一輪包含模型啟動時間。
+
+| 項目 | rc.41 | rc.44 |
+| --- | ---: | ---: |
+| 八次辨識耗時中位數 | 423.5 毫秒 | 371 毫秒 |
+| 無公車時誤報 533 | 2/2 | 0/2 |
+| 車頭 208 讀取成功 | 2/2 | 2/2 |
+| 605、紅2 讀取成功 | 0/4 | 0/4 |
+
+在另一組實拍照片中，rc.44 兩輪均從斜側面的燈牌讀出 100。遮住同一張照片的側牌後，兩輪均停止報讀。窄字缺筆的另一張側面 100 仍漏讀，LED 掃描條紋切斷字元的樣本則維持待確認。手機實際回報的搜尋倍率為 0.6×。這組測試的耗時減少約 12%，距整體 100 倍加速仍有差距。耗電改善幅度需在相同供電、亮度及場景下另行量測。
+
+iOS build 44 的模擬器下載、驗證範圍及定期更新方式見 [iOS 測試版說明](README_IOS.md)。
+
 ## 公車查詢與站點輔助
 
 - 移除首頁，開啟即為辨識；深藍青色介面，公車掃描圖示，同步 Android 和 iOS。
@@ -125,11 +140,11 @@ node scripts/test-android-alignment.mjs SERIAL --moving
 adb logcat -s Capacitor/Console
 ```
 
-日誌中的 `BusVisionRecognizer` 記錄辨識階段與耗時。診斷資料包含影像，分享前可先檢查內容。
+日誌中的 `BusVisionRecognizer` 記錄辨識階段與耗時。診斷匯出預設僅含分析資料，使用者可自行勾選要一併分享的影像。
 
 ## 平台與未來整合
 
-Android 與既有 iOS 專案共用 React 介面、LED 裁切、候選評分及站點比對。啟動策略由 `src/App.jsx` 傳入，平台文字辨識走 `src/services/nativeOcr.js` 的共用介面。Android 使用 ML Kit，工作區內既有的 iOS 原生端使用 Vision，前一版已完成模擬器編譯。rc33 發行包提供 Android 建置，iOS 實機及啟動策略留待後續驗證。
+Android 與 iOS 共用 React 介面、離線車體模型、LED 定位、候選評分及站點比對。啟動策略由 `src/App.jsx` 傳入，平台文字辨識走 `src/services/nativeOcr.js` 的共用介面。Android 使用 ML Kit，iOS 使用 Apple Vision。
 
 ## 專案目錄
 

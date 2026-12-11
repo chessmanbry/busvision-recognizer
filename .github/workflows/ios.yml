@@ -1,0 +1,81 @@
+name: iOS build and simulator release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios.yml'
+      - 'scripts/package-ios.sh'
+      - 'android/app/build.gradle'
+      - 'capacitor.config.*'
+      - 'index.html'
+      - 'ios/**'
+      - 'package*.json'
+      - 'plugins/bus-vision-native/**'
+      - 'public/**'
+      - 'src/**'
+      - 'test-assets/**'
+      - 'tests/**'
+      - 'vite.config.*'
+  schedule:
+    - cron: '17 1 * * 1'
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v') || startsWith(github.event.release.tag_name, 'ios-v')
+    runs-on: macos-26
+    timeout-minutes: 35
+    outputs:
+      asset: ${{ steps.version.outputs.asset }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "v$version" && "$RELEASE_TAG" != "ios-v$version" ]]; then
+            echo "Release tag and package version differ." >&2
+            exit 1
+          fi
+          echo "asset=BusVision-iOS-$version-Simulator.zip" >> "$GITHUB_OUTPUT"
+      - run: npm ci
+      - run: npm test
+      - run: npm run ios:sync
+      - run: bash scripts/package-ios.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/packages"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator
+          path: ${{ runner.temp }}/packages/${{ steps.version.outputs.asset }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-simulator
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          ASSET: ${{ needs.build.outputs.asset }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name' > "$RUNNER_TEMP/release-assets"
+          if ! grep -Fxq -- "$ASSET" "$RUNNER_TEMP/release-assets"; then
+            gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY"
+          fi
