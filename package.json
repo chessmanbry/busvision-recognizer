@@ -1,7 +1,7 @@
 {
   "name": "bus-vision-recognizer-precision-roi",
   "private": true,
-  "version": "2.0.0-rc.43",
+  "version": "2.0.0-rc.44",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -57,6 +57,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
+    "jpeg-js": "0.4.4",
     "vite": "npm:rolldown-vite@7.2.5"
   },
   "overrides": {

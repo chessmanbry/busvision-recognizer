@@ -39,6 +39,7 @@ final class ZoomFrames {
     private ImageAnalysis analysis;
     private volatile JSObject latest;
     private volatile String lens = "";
+    private volatile float focalMm, actualRatio=1f;
     private volatile long generation;
     private volatile String session="";
     private final AtomicBoolean requested=new AtomicBoolean();
@@ -117,6 +118,12 @@ final class ZoomFrames {
                         if(request!=generation)return;
                         Long time=result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
                         Integer iso=result.get(CaptureResult.SENSOR_SENSITIVITY);
+                        Float focal=result.get(CaptureResult.LENS_FOCAL_LENGTH);
+                        if(focal!=null) focalMm=focal;
+                        if(android.os.Build.VERSION.SDK_INT>=30){
+                            Float ratio=result.get(CaptureResult.CONTROL_ZOOM_RATIO);
+                            if(ratio!=null)actualRatio=ratio;
+                        }
                         if(time!=null) actualTime=time;
                         if(time!=null && iso!=null && !Integer.valueOf(CaptureRequest.CONTROL_AE_MODE_OFF)
                                 .equals(result.get(CaptureResult.CONTROL_AE_MODE))){
@@ -131,6 +138,7 @@ final class ZoomFrames {
                 analysis=builder.build();
                 analysis.setTargetRotation(activity.getWindowManager().getDefaultDisplay().getRotation());
                 view=NativeCameraHost.getInstance().previewSurface();
+                view.setScaleType(androidx.camera.view.PreviewView.ScaleType.FIT_CENTER);
                 displayed=0;view.setFrameUpdateListener(main,timestamp->displayed++);
                 preview=new Preview.Builder().build();
                 preview.setSurfaceProvider(view.getSurfaceProvider());
@@ -150,20 +158,32 @@ final class ZoomFrames {
                 });
                 JSObject info=new JSObject();
                 info.put("searchThumbnails",true);
-                info.put("max",camera.getCameraInfo().getZoomState().getValue().getMaxZoomRatio());
-                call.resolve(info);
+                ZoomState limits=camera.getCameraInfo().getZoomState().getValue();
+                float min=limits==null ? 1f : limits.getMinZoomRatio();
+                info.put("max",limits==null ? 1f : limits.getMaxZoomRatio());
+                info.put("min",min);
+                var wide=camera.getCameraControl().setZoomRatio(min);
+                wide.addListener(()->{
+                    if(request!=generation){call.reject("camera cancelled");return;}
+                    try{wide.get();info.put("initial",min);}
+                    catch(Exception ignored){info.put("initial",1f);}
+                    call.resolve(info);
+                },main);
             }catch(Exception e){stop();call.reject("camera start failed",e);}
         },main);
     }
     void zoom(float ratio,PluginCall call){
         if(camera==null){call.reject("camera closed");return;}
-        var task=camera.getCameraControl().setZoomRatio(ratio);
+        ZoomState limits=camera.getCameraInfo().getZoomState().getValue();
+        if (!Float.isFinite(ratio) || limits==null){call.reject("Invalid zoom ratio");return;}
+        var task=camera.getCameraControl().setZoomRatio(Math.max(limits.getMinZoomRatio(),Math.min(limits.getMaxZoomRatio(),ratio)));
         task.addListener(()->{try{task.get();call.resolve();}catch(Exception e){call.reject("zoom failed",e);}},main);
     }
     void frame(PluginCall call){
         if(!owns(call)){
             // Diagnostic counters are sufficient for the debug device test.
             JSObject stats=new JSObject();stats.put("displayed",displayed);stats.put("lens",lens);
+            stats.put("focalMm",focalMm);stats.put("zoomRatio",actualRatio);
             stats.put("bytes",frameBytes);stats.put("exposureNs",actualTime);call.resolve(stats);return;
         }
         Long captured=call.getLong("captured");
@@ -189,7 +209,7 @@ final class ZoomFrames {
         }
         if(view!=null)view.setFrameUpdateListener(main,null);
         preview=null;view=null;analysis=null;camera=null;latest=null;lens="";
-        autoTime=0;lastAutoAt=0;actualTime=0;autoIso=0;frameBytes=0;
+        autoTime=0;lastAutoAt=0;actualTime=0;actualRatio=1f;focalMm=0;autoIso=0;frameBytes=0;
     }
     void destroy(){stop();worker.shutdown();}
 }

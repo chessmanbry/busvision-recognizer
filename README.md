@@ -2,7 +2,20 @@
 
 **BusVision Bus Route Recognizer**
 
-Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本為 2.0.0-rc.43，版本碼 43。Android 從桌面開啟、從其他頁面切到「辨識」，或設定站點返回時，都會開啟後鏡頭並開始自動辨識。首次使用須允許相機權限。「暫停自動」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從系統背景回到仍開著的辨識頁時，可按「自動辨識」恢復。
+Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本為 2.0.0-rc.44，版本碼 44。Android 從桌面開啟、從其他頁面切到「辨識」，或設定站點返回時，都會開啟後鏡頭並開始自動辨識。首次使用須允許相機權限。「暫停自動」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從系統背景回到仍開著的辨識頁時，可按「自動辨識」恢復。
+
+## rc.44 廣角搜尋與 LED 燈牌
+
+辨識頁會使用後鏡頭回報的最小倍率找車，並完整顯示搜尋畫面。支援超廣角的手機可在倍率滑桿選擇低於 1× 的倍率。找到穩定車體後自動放大取景，按兩指或滑桿可手動調整。重新開啟「自動取景」會回到廣角搜尋。
+
+車體上方與車窗範圍共用一個燈牌定位器。它利用局部亮度、彩色或白色發光筆畫、筆畫間距與面板背景，找出文字行並校正斜拍的基線。OCR 只讀定位到的區域。讀不到完整號碼時會顯示待確認。廣角的用途是增加搜尋範圍，遠距燈牌的可讀性仍取決於字的像素數與曝光。
+
+實拍樣本、人工標記與授權收在 [燈牌測試集](test-assets/public-buses/README.md)。在已安裝測試 APK 的 Android 上可執行下列兩項驗證。
+
+```sh
+BUSVISION_REPORT_DIR=test-results/led node scripts/benchmark-public-buses.mjs SERIAL --led --assert
+BUSVISION_REPORT_DIR=test-results/lens node scripts/benchmark-public-buses.mjs SERIAL --wide
+```
 
 ## 公車查詢與站點輔助
 

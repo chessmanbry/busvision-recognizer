@@ -70,22 +70,43 @@ public class BusVisionNativePlugin extends Plugin {
       if (textRecognizer == null) textRecognizer = com.google.mlkit.vision.text.TextRecognition.getClient(new com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions.Builder().build());
     } catch (Exception error) { ocrBusy.set(false); call.reject("OCR image preparation failed", error); return; }
     final android.graphics.Bitmap input = bitmap;
-    textRecognizer.process(com.google.mlkit.vision.common.InputImage.fromBitmap(input, 0))
-      .addOnSuccessListener(result -> {
-        com.getcapacitor.JSArray lines = new com.getcapacitor.JSArray();
-        for (com.google.mlkit.vision.text.Text.TextBlock block : result.getTextBlocks()) {
-          for (com.google.mlkit.vision.text.Text.Line line : block.getLines()) {
-            android.graphics.Rect box = line.getBoundingBox();
-            if (box == null) continue;
-            JSObject row = new JSObject(); row.put("text", line.getText()); row.put("confidence", line.getConfidence());
-            row.put("x", box.left); row.put("y", box.top); row.put("w", box.width()); row.put("h", box.height()); lines.put(row);
+    try {
+      textRecognizer.process(com.google.mlkit.vision.common.InputImage.fromBitmap(input, 0))
+        .addOnCompleteListener(task -> {
+          JSObject output = null;
+          Exception failure = task.getException();
+          try {
+            if (task.isSuccessful()) {
+              com.getcapacitor.JSArray lines = new com.getcapacitor.JSArray();
+              for (var block : task.getResult().getTextBlocks()) {
+                for (var line : block.getLines()) {
+                  var box = line.getBoundingBox();
+                  if (box == null) continue;
+                  JSObject row = new JSObject();
+                  row.put("text", line.getText()); row.put("confidence", line.getConfidence());
+                  row.put("x", box.left); row.put("y", box.top);
+                  row.put("w", box.width()); row.put("h", box.height());
+                  lines.put(row);
+                }
+              }
+              output = new JSObject();
+              output.put("lines", lines); output.put("width", input.getWidth());
+              output.put("height", input.getHeight()); output.put("engine", "mlkit-chinese");
+              output.put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started);
+            }
+          } catch (Exception e) {
+            output = null; failure = e;
+          } finally {
+            input.recycle();
+            ocrBusy.set(false);
           }
-        }
-        JSObject output = new JSObject(); output.put("lines", lines); output.put("width", input.getWidth()); output.put("height", input.getHeight());
-        output.put("engine", "mlkit-chinese"); output.put("elapsedMs", android.os.SystemClock.elapsedRealtime() - started); call.resolve(output);
-      })
-      .addOnFailureListener(error -> call.reject("Native OCR failed", error))
-      .addOnCompleteListener(task -> { input.recycle(); ocrBusy.set(false); });
+          // The caller may submit another panel as soon as this promise settles.
+          if (output != null) call.resolve(output);
+          else call.reject("Native OCR failed", failure);
+        });
+    } catch (Exception e) {
+      input.recycle(); ocrBusy.set(false); call.reject("Native OCR failed", e);
+    }
   }
 
   @Override

@@ -28,14 +28,14 @@ test('only the off-centre roof sign reaches OCR; boxes in the log map back to so
   let received;
   const scan=await readSingleBus(detect([bus]),frame,input,()=>true,crop=>{received=crop;return 'read';});
   assert.deepEqual(scan.boxes,[[840,96,280,432]]);
-  assert.deepEqual(draws[0].slice(0,5),[frame,840,96,280,190]);
+  assert.deepEqual(draws[0].slice(0,5),[frame,840,96,280,276]);
   assert.equal(received,canvas);assert.equal(scan.result,'read');
-  assert.deepEqual(mapSignLine({x:20,y:8,w:40,h:10},scan.band,{width:140,height:95}),
+  assert.deepEqual(mapSignLine({x:20,y:8,w:40,h:10},scan.band,{width:140,height:138}),
     {x:880,y:112,w:80,h:20});
 });
 
 test('side signs keep the upper window band; off-image and malformed boxes cannot become crops',()=>{
-  assert.deepEqual(signBand([20,10,205,100]),{x:20,y:10,w:205,h:55,side:true});
+  assert.deepEqual(signBand([20,10,205,100]),{x:20,y:10,w:205,h:64,side:true});
   assert.deepEqual(busBoxes([{...bus,bbox:[-14,-2,30,20]},{...bus,bbox:[350,0,20,30]},
     {...bus,bbox:[0,0,NaN,100]}],input,frame),[[0,0,64,72]]);
 });

@@ -4,7 +4,7 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
 export async function openZoomCamera(current) {
   const session=crypto.randomUUID();
-  const {max,searchThumbnails}=await native.startZoomCamera({session});
+  const {min=1,max,initial=1,searchThumbnails}=await native.startZoomCamera({session});
   const canvas=document.createElement('canvas'), thumb=document.createElement('canvas');
   let searchSeq=-1;
   let seq=-1, stream, stopped=false, extension=1, pending, lens='', burstUntil=0, burstTimer;
@@ -48,7 +48,7 @@ export async function openZoomCamera(current) {
     stream=canvas.captureStream(15);
     // Publish a frame after attaching the capture track, even on WebViews with lazy video startup.
     void refresh().catch(()=>{});
-    return {stream,max,close,refresh,get sequence(){return seq;},get lens(){return lens;},
+    return {stream,min,initial,max,close,refresh,get sequence(){return seq;},get lens(){return lens;},
       async search(){
         if(!searchThumbnails){const image=await refresh();return {image,id:seq,full:()=>image};}
         const image=await paint(true),id=searchSeq;
@@ -58,8 +58,8 @@ export async function openZoomCamera(current) {
       layout:options=>native.layoutZoomPreview({...options,session}),
       exposure:mode=>native.setLedExposure({session,mode}),
       async zoom(value){
-        const hw=Math.min(max,value);
-        await native.setCameraRatio({session,ratio:hw});extension=value/hw;
+        const hw=Math.max(min,Math.min(max,value));
+        await native.setCameraRatio({session,ratio:hw});extension=Math.max(1,value/hw);
       }};
   }catch(e){close();throw e;}
 }

@@ -44,7 +44,7 @@ export async function detectBuses(detector, frame, input) {
 export function signBand([x, y, w, h]) {
   const side = w/h > 1.45;
   // Roof display and upper side windows. The bumper and registration plate stay outside OCR.
-  return {x, y, w, h:Math.max(1,Math.round(h*(side ? 0.55 : 0.44))), side};
+  return {x, y, w, h:Math.max(1,Math.round(h*.64)), side};
 }
 
 // Both imported photos and replay use exactly the pixels that generated the detection.

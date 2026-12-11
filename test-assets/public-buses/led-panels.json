@@ -1,0 +1,93 @@
+[
+  {
+    "file": "route-208.jpg",
+    "view": "front",
+    "bus": [
+      0.030303,
+      0.109091,
+      0.887879,
+      0.820202
+    ],
+    "display": [
+      0.462121,
+      0.169697,
+      0.4,
+      0.080808
+    ],
+    "expectedRoute": "208"
+  },
+  {
+    "file": "side-100.jpg",
+    "view": "side",
+    "bus": [
+      0,
+      0.289362,
+      0.828723,
+      0.442553
+    ],
+    "display": [
+      0.571277,
+      0.49078,
+      0.084043,
+      0.025532
+    ],
+    "expectedRoute": "100",
+    "title": "2021-07-19 Hardenbergplatz 04.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:2021-07-19_Hardenbergplatz_04.jpg",
+    "author": "Geoprofi Lars",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "modifications": "Resized to 1600 pixels on the long edge and JPEG encoded for this test fixture.",
+    "sha256": "5bae50a63d6c697e6db55b023a8ec994be55c8503c0e13fc2a0cd9a61b243017",
+    "allowUnconfirmed": true,
+    "note": "The first narrow stroke touches the following digit. A partial numeric fragment must not be announced."
+  },
+  {
+    "file": "side-scanlines.jpg",
+    "view": "side",
+    "bus": [
+      0.022917,
+      0.203704,
+      0.954167,
+      0.701852
+    ],
+    "display": [
+      0.570833,
+      0.351852,
+      0.060417,
+      0.064815
+    ],
+    "expectedRoute": null,
+    "title": "Capital Bus EAL-1156 right side on Zhongxiao West Road 20230218.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:Capital_Bus_EAL-1156_right_side_on_Zhongxiao_West_Road_20230218.jpg",
+    "author": "Solomon203",
+    "license": "CC BY-SA 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0",
+    "modifications": "Resized to 1600 pixels on the long edge and JPEG encoded for this test fixture.",
+    "sha256": "aec91a6fbf4caf545aa22565c91f16c91e7dd7ec481844f11921452a4a3e6fa1"
+  },
+  {
+    "file": "side-100-oblique.jpg",
+    "view": "side",
+    "bus": [
+      0.05,
+      0.05,
+      0.865,
+      0.85
+    ],
+    "display": [
+      0.398,
+      0.468,
+      0.088,
+      0.045
+    ],
+    "expectedRoute": "100",
+    "title": "3464 DVB - Flickr - antoniovera1.jpg",
+    "source": "https://commons.wikimedia.org/wiki/File:3464_DVB_-_Flickr_-_antoniovera1.jpg",
+    "author": "Antonio Vera",
+    "license": "CC BY-SA 2.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/2.0/",
+    "modifications": "Resized to 1600 pixels, front display and bus stop route list covered for a side-only test. JPEG encoded.",
+    "sha256": "df96f9ba54bfce50026f320f55a1ebb5e30e0da862faf526153c3ea20d2e45f0"
+  }
+]

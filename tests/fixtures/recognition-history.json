@@ -10,5 +10,6 @@
   {"bug":"車牌分隔符被 OCR 吃掉","text":"KKA1234","routes":[]},
   {"bug":"車牌反向排列或空格","text":"533 FL","routes":[]},
   {"bug":"電話號碼出現候選","text":"02-23456789","routes":[]},
-  {"bug":"側面雙語路名保留車號","text":"Jhonghe208Dazhi","routes":["208"]}
+  {"bug":"側面雙語路名保留車號","text":"Jhonghe208Dazhi","routes":["208"]},
+  {"bug":"側面窄字的首位消失，剩下的 00 不可報成路線","text":"00","routes":[]}
 ]

@@ -19,3 +19,15 @@ node scripts/benchmark-public-buses.mjs 手機序號
 ```
 
 每張測兩輪，經正式匯入影像與辨識流程；測試暫時替換原生選圖輸入，攔截檔案寫入及語音，停用站點輔助以量測純視覺辨識。結束還原並重載 App。若強制終止，重新啟動 App。報告在 test-results/iteration-rc28/public-photo-benchmark.json；只有 3 張圖，不能將少量命中率當產品正確率。
+
+## 車頭與車側 LED 測試
+
+`led-panels.json` 收錄四張手動標出車體與燈牌範圍的照片。座標以原圖寬高的比例記錄，格式為左、上、寬、高。既有 208 車頭照另見上表。
+
+| 照片 | 可見內容與驗證 | 作者與授權 |
+| --- | --- | --- |
+| `side-100.jpg` | 柏林雙層公車的正側面，車門旁的燈牌顯示 100。第一筆與下一位靠得很近，接受完整號碼或待確認，並記錄漏讀。 | Geoprofi Lars，[照片來源](https://commons.wikimedia.org/wiki/File:2021-07-19_Hardenbergplatz_04.jpg)，[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `side-scanlines.jpg` | 首都客運車側，LED 字元被掃描條紋切開。預期找到窗邊的牌面，路線維持待確認。 | Solomon203，[照片來源](https://commons.wikimedia.org/wiki/File:Capital_Bus_EAL-1156_right_side_on_Zhongxiao_West_Road_20230218.jpg)，[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `side-100-oblique.jpg` | 車身斜向鏡頭，車側顯示 100。車頭燈牌及站牌的路線表已遮蔽。測試再遮住側牌時應停止報讀。 | Antonio Vera，[照片來源](https://commons.wikimedia.org/wiki/File:3464_DVB_-_Flickr_-_antoniovera1.jpg)，[CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/) |
+
+三張新增照片的長邊已縮至 1,600 像素並以 JPEG 編碼，依原授權分享。照片僅用於開發測試。`npm test` 會核對實拍燈牌框與人工標記的交集。安裝測試 APK 後可執行 `node scripts/benchmark-public-buses.mjs SERIAL --led --assert` 走完整的相簿、車體、燈牌定位與讀字流程。

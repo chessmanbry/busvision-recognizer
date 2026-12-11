@@ -113,6 +113,7 @@ export default function WaitingAssistant({videoRef,running,station,commit,detect
           const result=await runNativePipeline(crop,{recognize,context,isCurrent:current,
             budgetMs:canUseNativeOcr() ? 2500 : 12000,sideSign:band.side});
           if (!current()) break;
+          setAlignment(result.panels.length ? '已找到公車燈牌，正在確認路線' : '已找到公車，等待燈牌清晰');
           const pick=result.selection, tokens=[...new Set(pick.candidates.map(c=>c.route))];
           const token=pick.reliable && tokens.length===1 ? pick.best.route : '';
           bus.misses=token ? 0 : (bus.misses || 0)+1;
@@ -128,7 +129,7 @@ export default function WaitingAssistant({videoRef,running,station,commit,detect
             (full && bus.previous===token && at-bus.lastRead<3500 ? token : '');
           bus.previous=token;bus.lastRead=at;
           const timings={source:'auto-preview-ocr',stage:'sign',outcome:route?'recognized':'unconfirmed',
-            vehicleMs,ocrMs:performance.now()-ocrStart,totalMs:performance.now()-start,attempted:result.attempted};
+            vehicleMs,ocrMs:performance.now()-ocrStart,totalMs:performance.now()-start,attempted:result.attempted,panelCount:result.panels.length};
           recordRecognitionTelemetry(timings);
           fieldEvent('ocr',{source:'bus-crop',capturedAt:at,candidates:tokens,ms:Math.round(timings.ocrMs)});
           if (!route) { fieldEvent('no_result',{source:'bus-crop'});continue; }

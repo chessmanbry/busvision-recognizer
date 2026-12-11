@@ -88,7 +88,7 @@ function debugLog(label, payload = {}) {
 export default function Recorder({ autoStartOnEntry = false }) {
   const videoRef = useRef(null);
   const [status, setStatus] = useState('對準公車車頭後辨識，或拍照、匯入照片。');
-  const [zoom,setZoom]=useState(1), [hwMax,setHwMax]=useState(0);
+  const [zoom,setZoom]=useState(1), [hwMax,setHwMax]=useState(0), [hwMin,setHwMin]=useState(1);
   const nativeCamera=useRef(null);
   useEffect(()=>{
     const cam=nativeCamera.current;
@@ -180,13 +180,13 @@ export default function Recorder({ autoStartOnEntry = false }) {
     };
     const move=e=>{
       if(!start || e.touches.length!==2)return;
-      e.preventDefault();chooseZoom(Math.max(1,Math.min(15,Math.round(start.zoom*distance(e.touches)/Math.max(1,start.distance)*10)/10)));
+      e.preventDefault();chooseZoom(Math.max(hwMin,Math.min(15,Math.round(start.zoom*distance(e.touches)/Math.max(1,start.distance)*10)/10)));
     };
     const end=()=>{start=null;};
     el.addEventListener('touchstart',begin,{passive:false});el.addEventListener('touchmove',move,{passive:false});
     el.addEventListener('touchend',end);el.addEventListener('touchcancel',end);
     return ()=>{el.removeEventListener('touchstart',begin);el.removeEventListener('touchmove',move);el.removeEventListener('touchend',end);el.removeEventListener('touchcancel',end);};
-  },[chooseZoom]);
+  },[chooseZoom,hwMin]);
   const [lastRoute, setLastRoute] = useState('—');
   const [confidence, setConfidence] = useState(0);
   const [rawText, setRawText] = useState('');
@@ -273,7 +273,7 @@ export default function Recorder({ autoStartOnEntry = false }) {
   const stopCamera = () => {
     setFocus(null);locked.current=false;exposureMode.current='auto';
     const closed=nativeCamera.current?.close();
-    nativeCamera.current=null;setHwMax(0);setZoom(1);
+    nativeCamera.current=null;setHwMax(0);setHwMin(1);setZoom(1);
     setPreviewReady(false);
     cameraRequestRef.current += 1;
     if (streamRef.current) {
@@ -294,6 +294,8 @@ export default function Recorder({ autoStartOnEntry = false }) {
       }
       if(request!==cameraRequestRef.current){cam?.close();return;}
       nativeCamera.current=cam;setHwMax(cam?.max || 0);
+      const min=Math.ceil((cam?.min ?? 1)*10-.00001)/10;
+      setHwMin(min);setZoom(cam?.initial<1 ? min : 1);
       const stream = cam?.stream || await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false,
@@ -424,13 +426,14 @@ export default function Recorder({ autoStartOnEntry = false }) {
         reportStatus(scan.boxes.length?'畫面有多輛公車，請對準其中一輛':'尚未找到公車，請拍到完整車體。');return;
       }
       const {result,band,crop}=scan, {best,reliable,rejected}=result.selection;
-      timing.attempted=result.attempted;timing.ocrMs=performance.now()-start-timing.vehicleMs;
+      timing.attempted=result.attempted;timing.panelCount=result.panels.length;timing.ocrMs=performance.now()-start-timing.vehicleMs;
       setBusBox(scan.boxes[0]);setCandidates(result.selection.candidates.map(c=>({...mapSignLine(c.line,band,result),label:c.route,score:c.score})));
       if (!best || !reliable || /^\d$/.test(best.route)) {
         timing.outcome=rejected.length && !best?'station-mismatch':'unconfirmed';
-        setLastCrop(crop.toDataURL('image/jpeg',.9));setRawText(result.lines.map(l=>l.text).join(' '));
-        if (best) { setLastRoute(best.route);setConfidence(.5); }
-        reportStatus(timing.outcome==='station-mismatch'?'號碼與所選站點不符。':'已找到公車，燈牌號碼尚待確認。');return;
+        const panel=result.panels[0];
+        setLastCrop(panel ? cropFrame(crop,panel).toDataURL('image/jpeg',.9) : '');
+        setLastRoute('—');setConfidence(0);setRawText(result.lines.map(l=>l.text).join(' '));
+        reportStatus(timing.outcome==='station-mismatch'?'號碼與所選站點不符。':panel?'已找到燈牌，路線號碼尚待確認。':'已找到公車，尚未看清燈牌。');return;
       }
       timing.outcome='recognized';timing.pipelineMs=performance.now()-start;
       await commit({route:best.route,frame,box:scan.boxes[0],band,crop,result,source,timings:timing,isCurrent});
@@ -553,7 +556,7 @@ export default function Recorder({ autoStartOnEntry = false }) {
         className={`bv-video ${previewReady ? 'ready' : ''}`}
         data-zoom={zoom} style={focus && !hwMax ? {width:focus.width,height:focus.height,top:focus.top,position:'absolute',objectFit:'fill',opacity:1,
           left:mirrorMode ? focus.mirrorLeft : focus.left,
-          transform:mirrorMode?'scaleX(-1)':'none'} : {transform:`scale(${(mirrorMode?-1:1)*(hwMax?1:zoom)}, ${hwMax?1:zoom})`}} />
+          transform:mirrorMode?'scaleX(-1)':'none'} : {objectFit:"contain",transform:`scale(${(mirrorMode?-1:1)*(hwMax?1:zoom)}, ${hwMax?1:zoom})`}} />
       <div className={`bv-aim-guide bv-aim-${alignmentState}`} aria-hidden="true" />
       <div className="bv-sr-only" role="status" aria-atomic="true">{announcement}</div>
 
@@ -573,7 +576,7 @@ export default function Recorder({ autoStartOnEntry = false }) {
           <div className="bv-header-actions">
             <button type="button" className="bv-chip" aria-pressed={autoFrame} onClick={()=>{
               autoFrameRef.current=!autoFrame;setAutoFrame(!autoFrame);setFocus(null);
-              if (!autoFrame) setZoom(1);
+              if (!autoFrame) setZoom(hwMin);
             }}>自動取景{autoFrame?'開':'關'}</button>
             <button type="button" onClick={toggleMirror} className="bv-chip"
               aria-label="鏡像" aria-pressed={mirrorMode}>鏡像{mirrorMode ? '開' : '關'}</button>
@@ -604,9 +607,9 @@ export default function Recorder({ autoStartOnEntry = false }) {
             <button onClick={()=>setChoosing(false)}>略過站位確認</button>
           </section>}
           {notice && <aside className="bv-event"><span>{notice.text}</span><button aria-label="關閉這則提示" onClick={() => setNotice(null)}>×</button></aside>}
-          <div className="bv-quick"><label className="bv-zoom-slider"><span>{zoom}×</span>
-            <input type="range" min="1" max="15" step="0.1" value={zoom} disabled={!previewReady}
-              aria-label="相機變焦" aria-valuetext={`${zoom} 倍，${hwMax && zoom<=hwMax ? "相機變焦" : "數位放大"}`} onChange={e=>chooseZoom(Number(e.target.value))}/></label>
+          <div className="bv-quick"><label className="bv-zoom-slider"><span>{zoom}×{zoom<1?' 廣角':''}</span>
+            <input type="range" min={hwMin} max="15" step="0.1" value={zoom} disabled={!previewReady}
+              aria-label="相機變焦" aria-valuetext={`${zoom} 倍，${zoom<1 ? "廣角" : hwMax && zoom<=hwMax ? "相機變焦" : "數位放大"}`} onChange={e=>chooseZoom(Number(e.target.value))}/></label>
           <InfoPopup><WaitingAssistant key={stationDisplay?.selectedAt} station={stationDisplay} videoRef={videoRef}
             running={running && previewReady} commit={commit} detector={detector} recognize={recognize}
             onScene={onScene} live={live} camera={nativeCamera} />

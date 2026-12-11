@@ -9,8 +9,8 @@ export function readRecognitionTelemetry(storage = globalThis.localStorage) {
 export function recordRecognitionTelemetry(record, storage = globalThis.localStorage) {
   try {
     const records = readRecognitionTelemetry(storage);
-    const allowed = ['source', 'outcome', 'stage', 'decodeMs', 'vehicleMs', 'roiMs', 'ocrMs', 'ocrSetupMs', 'preprocessMs', 'ocrEngineMs', 'pipelineMs', 'totalMs', 'attempted'];
-    const clean = { at: new Date().toISOString(), version: '2.0.0-rc.43' };
+    const allowed = ['source', 'outcome', 'stage', 'decodeMs', 'vehicleMs', 'roiMs', 'ocrMs', 'ocrSetupMs', 'preprocessMs', 'ocrEngineMs', 'pipelineMs', 'totalMs', 'attempted', 'panelCount'];
+    const clean = { at: new Date().toISOString(), version: '2.0.0-rc.44' };
     for (const key of allowed) {
       const value = record[key];
       if (typeof value === 'string' && !key.endsWith('Ms')) clean[key] = value.slice(0, 48);
