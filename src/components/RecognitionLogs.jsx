@@ -4,11 +4,10 @@ import { Capacitor } from '@capacitor/core';
 import { Share } from '@capacitor/share';
 import { readLogs, updateLog, clearLogs as clearStoredLogs } from '../services/recognitionStorage.js';
 
-import { readRecognitionTelemetry } from '../services/recognitionTelemetry.js';
+import { APP_VERSION, readRecognitionTelemetry } from '../services/recognitionTelemetry.js';
 
 const FOLDER_NAME = 'BusData';
 const DIAGNOSTIC_IMAGE_LIMIT = 12;
-const DIAGNOSTIC_EXPORT_VERSION = '2.0.0-rc.39';
 
 async function toSrc(path) {
   if (!path) return '';
@@ -141,7 +140,7 @@ export default function RecognitionLogs() {
 
     const payload = {
       exportType: 'busvision-recognition-diagnostics',
-      exportVersion: DIAGNOSTIC_EXPORT_VERSION,
+      exportVersion: APP_VERSION,
       recognitionAttempts: readRecognitionTelemetry(),
       exportedAt: new Date().toISOString(),
       note: includeImages ? '包含辨識紀錄、OCR 原文與所選的診斷影像。' : '包含路線結果、候選區座標與分析耗時。',

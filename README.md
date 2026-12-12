@@ -2,9 +2,17 @@
 
 **BusVision Bus Route Recognizer**
 
-Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本為 2.0.0-rc.44，版本碼 44。Android 從桌面開啟、從其他頁面切到「辨識」，或設定站點返回時，都會開啟後鏡頭並開始自動辨識。首次使用須允許相機權限。「暫停自動」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從系統背景回到仍開著的辨識頁時，可按「自動辨識」恢復。
+Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本為 2.0.0-rc.45，版本碼 45。Android 從桌面開啟、從其他頁面切到「辨識」，或設定站點返回時，都會開啟後鏡頭並開始自動辨識。首次使用須允許相機權限。「暫停自動」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從系統背景回到仍開著的辨識頁時，可按「自動辨識」恢復。
 
-## rc.44 廣角搜尋與 LED 燈牌
+## rc.45 雙平台更新
+
+Android、iOS、共用橋接與 CLI 均鎖定 Capacitor 9.2.0。Android 最低支援 8.0（API 26），iOS 最低支援 16.0。iOS 由 SwiftUI 啟動並從 npm 鎖定的原始碼編譯原生框架。拍照與匯入使用第 9 版相機介面，車體與燈牌在裝置上處理。Android APK 及 iOS 模擬器套件可在同一個 [rc.45 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.45) 下載。
+
+9.2.0 限制可呼叫原生功能的頁面來源與框架，並改善 Android 關閉畫面時釋放 WebView 的行為。專案使用 Android Gradle Plugin 9.4.1 及 Gradle 9.8.2。[Capacitor 9.2.0 發布說明](https://github.com/ionic-team/capacitor/releases/tag/9.2.0)
+
+本版移除四個未使用的前端套件，將開發工具與 App 執行期相依分開。GitHub 建置會檢查 npm 套件公告，回歸測試也會核對兩個平台實際安裝的核心與 CLI 版本。[Capacitor 原廠安全公告](https://github.com/ionic-team/capacitor/security/advisories/GHSA-rvm3-566m-v7fv)
+
+## 廣角搜尋與 LED 燈牌
 
 辨識頁會使用後鏡頭回報的最小倍率找車，並完整顯示搜尋畫面。支援超廣角的手機可在倍率滑桿選擇低於 1× 的倍率。找到穩定車體後自動放大取景，按兩指或滑桿可手動調整。重新開啟「自動取景」會回到廣角搜尋。
 
@@ -30,7 +38,9 @@ rc.41 與 rc.44 在同一支手機上重播相同的三張公車照片及一張�
 
 在另一組實拍照片中，rc.44 兩輪均從斜側面的燈牌讀出 100。遮住同一張照片的側牌後，兩輪均停止報讀。窄字缺筆的另一張側面 100 仍漏讀，LED 掃描條紋切斷字元的樣本則維持待確認。手機實際回報的搜尋倍率為 0.6×。這組測試的耗時減少約 12%，距整體 100 倍加速仍有差距。耗電改善幅度需在相同供電、亮度及場景下另行量測。
 
-iOS build 44 的模擬器下載、驗證範圍及定期更新方式見 [iOS 測試版說明](README_IOS.md)。
+iOS build 45 的模擬器下載、驗證範圍及定期更新方式見 [iOS 測試版說明](README_IOS.md)。
+
+從 rc.41 到雙平台 build 45，辨識主元件 `Recorder.jsx` 從 1,490 行縮至 654 行。計入前端、兩個 App、兩平台原生外掛及收集服務的 JS、JSX、Swift 和 Java 程式碼，共從 6,490 行降至 6,313 行。這項統計排除測試、建置腳本、樣式及模型資料。
 
 ## 公車查詢與站點輔助
 
@@ -45,7 +55,7 @@ iOS build 44 的模擬器下載、驗證範圍及定期更新方式見 [iOS 測�
 
 ## 在 VS Code 開始測試
 
-解壓縮後，用 VS Code 開啟包含 `package.json` 的資料夾。在整合式終端機執行以下命令。建議使用 Node.js 22 以上，本次建置使用 Node.js 24。
+解壓縮後，用 VS Code 開啟包含 `package.json` 的資料夾。在整合式終端機執行以下命令。Capacitor 9 的建置需要 Node.js 24 以上。
 
 ```bash
 npm ci
@@ -59,7 +69,7 @@ npm run dev
 
 ## Android 編譯與安裝
 
-需要 JDK 21、Android SDK 36 與 Android SDK Platform Tools。先用 Android Studio 開啟 `android/`，讓它建立本機的 SDK 設定，或自行建立 `android/local.properties`，內容為自己電腦上的 `sdk.dir` 路徑。
+需要 JDK 21、Android SDK Platform 37.0、Build Tools 37.0.0 與 Android SDK Platform Tools。先用 Android Studio 開啟 `android/`，讓它建立本機的 SDK 設定，或自行建立 `android/local.properties`，內容為自己電腦上的 `sdk.dir` 路徑。
 
 macOS 與 Linux 的建置命令如下。Windows 請將 `./gradlew` 換成 `gradlew.bat`。
 

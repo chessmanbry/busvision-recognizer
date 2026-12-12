@@ -8,6 +8,7 @@ import android.webkit.WebView;
 import android.widget.FrameLayout;
 
 import androidx.annotation.Nullable;
+import androidx.activity.EdgeToEdge;
 import androidx.camera.view.PreviewView;
 
 import com.getcapacitor.Bridge;
@@ -23,6 +24,7 @@ public class MainActivity extends BridgeActivity {
   @Override
   protected void onCreate(@Nullable Bundle savedInstanceState) {
     super.onCreate(savedInstanceState);
+    EdgeToEdge.enable(this);
 
     Bridge bridge = getBridge();
 

@@ -27,7 +27,7 @@ try {
  await evaluate(`(()=>{const b=[...document.querySelectorAll('.bv-nav button')].find(b=>b.textContent.trim()==='辨識');b.click();})()`);
  await new Promise(r=>setTimeout(r,500));
  const base64=adb('exec-out','run-as',pkg,'cat',`files/${replayFrame ? selected[0].imagePath : selected[0].cropPath}`).toString('base64');
- await evaluate(`(()=>{window.__bvOriginalNative=window.Capacitor.nativePromise;window.Capacitor.nativePromise=function(plugin,method,options){if(plugin==='Camera'&&method==='getPhoto')return Promise.resolve({webPath:'data:image/jpeg;base64,${base64}',format:'jpeg'});if(plugin==='Filesystem'&&method==='writeFile')return Promise.resolve({uri:'test-replay-not-saved'});if(plugin==='TextToSpeech'&&method==='speak')return Promise.resolve();return window.__bvOriginalNative.apply(this,arguments);};})()`);
+ await evaluate(`(()=>{window.__bvOriginalNative=window.Capacitor.nativePromise;window.Capacitor.nativePromise=function(plugin,method,options){if(plugin==='Camera'&&method==='chooseFromGallery')return Promise.resolve({results:[{webPath:'data:image/jpeg;base64,${base64}'}]});if(plugin==='Camera'&&method==='getPhoto')return Promise.resolve({webPath:'data:image/jpeg;base64,${base64}',format:'jpeg'});if(plugin==='Filesystem'&&method==='writeFile')return Promise.resolve({uri:'test-replay-not-saved'});if(plugin==='TextToSpeech'&&method==='speak')return Promise.resolve();return window.__bvOriginalNative.apply(this,arguments);};})()`);
  for(let i=0;i<2;i++){
   const before=await evaluate(`JSON.parse(localStorage.getItem('busvision.recognition.timings.v1')||'[]').at(-1)?.at||''`);
   const started=Date.now();

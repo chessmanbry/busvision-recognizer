@@ -5,8 +5,8 @@ import { homedir } from 'node:os';
 const adbPath = process.env.ADB || `${homedir()}/Library/Android/sdk/platform-tools/adb`;
 const serial = process.argv[2];
 const moving = process.argv.includes('--moving');
-const outputDir = 'test-results/alignment/'+(moving?'moving':'still');
-if (!serial) throw new Error('Usage: node scripts/benchmark-public-buses.mjs SERIAL');
+const outputDir = process.env.BUSVISION_REPORT_DIR || 'test-results/alignment/'+(moving?'moving':'still');
+if (!serial) throw new Error('Usage: node scripts/test-android-alignment.mjs SERIAL [--moving]');
 const pkg = 'com.chessman.busvision2.recognizer';
 const adb = (...args) => execFileSync(adbPath, ['-s', serial, ...args], { timeout: 30000, maxBuffer: 12e6 });
 const rows = JSON.parse(readFileSync('test-assets/public-buses/manifest.json','utf8'));
@@ -18,16 +18,14 @@ function call(method,params={}) {return new Promise((resolve,reject)=>{const id=
 async function evaluate(expression){const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
 
 const results=[];
+let preferences;
 try {
  const targets=await(await fetch(`http://127.0.0.1:${port}/json/list`)).json();
  ws=new WebSocket(targets.find(t=>t.type==='page' && t.url.startsWith('https://localhost')).webSocketDebuggerUrl);
  await new Promise(r=>ws.addEventListener('open',r,{once:true}));
  ws.addEventListener('message',e=>{const m=JSON.parse(e.data);const p=pending.get(m.id);if(p){clearTimeout(p.timer);pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}});
  await new Promise(r=>setTimeout(r,1500));
- const previousTarget = await evaluate("localStorage.getItem('busvision.waitingTarget.v1')");
- globalThis.previousTarget = previousTarget;
- globalThis.previousHaptics = await evaluate("localStorage.getItem('busvision.hapticsOff')");
- globalThis.previousVoice = await evaluate("localStorage.getItem('busvision.appVoiceOff')");
+ preferences=await evaluate("Object.fromEntries(['busvision.waitingTarget.v1','busvision.hapticsOff','busvision.appVoiceOff'].map(key=>[key,localStorage.getItem(key)]))");
  await evaluate("localStorage.setItem('busvision.hapticsOff','false');localStorage.setItem('busvision.appVoiceOff','false');");
  await evaluate(`localStorage.setItem('busvision.waitingTarget.v1',JSON.stringify({city:'taipei',routeId:'test-unmatched-feed',routeName:'208',destination:'測試方向',stop:{id:'test-stop',name:'測試站',direction:'0'},createdAt:Date.now()}));location.reload();`);
  await new Promise(r=>setTimeout(r,2000));
@@ -37,17 +35,26 @@ try {
  const w=input.videoWidth || input.width,h=input.videoHeight || input.height;
  if(c.width!==w || c.height!==h){c.width=w;c.height=h;}
  const ctx=c.getContext('2d'), im=window.__image;
- const scale=Math.min(w/im.width,h/im.height)*0.88,dx=${moving} ? Math.sin(performance.now()/1500)*w*.04:0;
+ const nativeFrame=!(input instanceof HTMLVideoElement);
+ const transform=this.getTransform(), angle=nativeFrame?Math.atan2(transform.b,transform.a):0;
+ const sideways=Math.abs(Math.sin(angle))>.5;
+ const frameWidth=sideways?h:w,frameHeight=sideways?w:h;
+ const fit=Math.min(frameWidth/im.width,frameHeight/im.height)*.9;
+ const dx=${moving} ? Math.sin(performance.now()/1500)*frameWidth*.04:0;
  ctx.fillStyle='#242831';ctx.fillRect(0,0,w,h);
- // Native buffers are rotated when painted to the portrait canvas.
- ctx.save();ctx.translate(w/2+dx,h/2);if(!(input instanceof HTMLVideoElement) && w>h)ctx.rotate(-Math.PI/2);
- const fit=!(input instanceof HTMLVideoElement) && w>h ? Math.min(h/im.width,w/im.height)*.9 : scale;
+ // Undo the actual sensor rotation so the injected scene is upright after capture.
+ ctx.save();ctx.translate(w/2,h/2);ctx.rotate(-angle);ctx.translate(dx,0);
  window.__draw.call(ctx,im,-im.width*fit/2,-im.height*fit/2,im.width*fit,im.height*fit);
  ctx.restore();return window.__draw.call(this,c,...args);
 };})()`);
+ for(let i=0;i<80;i++){
+  if(await evaluate("!!document.querySelector('.bv-video.ready')?.videoWidth && document.querySelector('.bv-auto-toggle')?.textContent.includes('暫停')"))break;
+  if(i===79)throw Error('Camera and automatic recognition did not start');
+  await new Promise(r=>setTimeout(r,250));
+ }
  for(const sample of rows){
   const data=readFileSync('test-assets/public-buses/'+sample.file).toString('base64');
-  await evaluate(`(async()=>{window.__inspect=[];window.__image=new Image();window.__image.src='data:image/jpeg;base64,${data}';await window.__image.decode();const b=document.querySelector('.bv-auto-toggle');if(b?.textContent.includes('開始'))b.click();})()`);
+  await evaluate(`(async()=>{const im=new Image();im.src='data:image/jpeg;base64,${data}';await im.decode();window.__inspect=[];window.__cues=[];window.__image=im;const b=document.querySelector('.bv-auto-toggle');if(b?.textContent.includes('開始'))b.click();})()`);
   await new Promise(r=>setTimeout(r,9000));
   results.push({file:sample.file,...await evaluate(`({alignment:document.querySelector('.bv-waiting')?.textContent,guide:document.querySelector('.bv-aim-guide')?.className,locked:document.querySelector('.bv-recognizer')?.dataset.locked==='true',inspect:window.__inspect,cues:window.__cues,cropDiagnostics:JSON.parse(localStorage.getItem('busvision.recognition.timings.v1')||'[]').filter(r=>r.source==='auto-preview-ocr').slice(-6).map(r=>[r.outcome,r.ocrMs]),route:document.querySelector('.bv-result-card .route')?.textContent})`)});
   console.log(JSON.stringify(results.at(-1)));
@@ -60,7 +67,7 @@ try {
  if (!results[1]?.cues?.some(c=>c.text?.includes('208，方向待確認')) || results[1]?.cues?.filter(c=>c.p==='Haptics').length < 2) process.exitCode=1;
  if (!results.slice(0,3).some(r=>r.locked && r.guide?.includes('bv-aim-bus')) || !results.at(-1).guide?.includes('bv-aim-searching')) process.exitCode=1;
 }finally{
- if(ws?.readyState===1)await evaluate(`(()=>{if(window.__draw)CanvasRenderingContext2D.prototype.drawImage=window.__draw;if(window.__native)Capacitor.nativePromise=window.__native;delete window.__image;${['hapticsOff','appVoiceOff'].map((key,i)=>{const v=i?globalThis.previousVoice:globalThis.previousHaptics;return v === null ? `localStorage.removeItem('busvision.${key}');` : `localStorage.setItem('busvision.${key}',${JSON.stringify(v)});`;}).join('')}${globalThis.previousTarget ? `localStorage.setItem('busvision.waitingTarget.v1',${JSON.stringify(globalThis.previousTarget)});` : `localStorage.removeItem('busvision.waitingTarget.v1');`}location.reload();})()`).catch(()=>{});
+ if(ws?.readyState===1 && preferences)await evaluate(`(()=>{for(const [key,value] of Object.entries(${JSON.stringify(preferences)})){if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}location.reload();})()`).catch(()=>{});
  ws?.close();for(const p of pending.values())clearTimeout(p.timer);adb('forward','--remove',`tcp:${port}`);
  mkdirSync(outputDir,{recursive:true});writeFileSync(outputDir+'/alignment-replay.json',JSON.stringify({moving,scope:'Real bundled detector in phone WebView; video canvas fed licensed still photos. Speech and haptics recorded, not physical field test.',results},null,2));
 }

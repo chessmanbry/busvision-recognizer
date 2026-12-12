@@ -51,11 +51,12 @@ async function measureSearch() {
  })()`);
  await new Promise(r=>setTimeout(r,10000));
  const sample=()=>evaluate("({...window.__searchCounts,visible:!document.hidden,ready:!!document.querySelector('.bv-video.ready')?.videoWidth,running:document.querySelector('.bv-auto-toggle')?.textContent.includes('暫停')})");
- const before=await sample(), first=charge(), start=Date.now();
+ const first=charge(), before=await sample(), start=Date.now();
  await new Promise(r=>setTimeout(r,60000));
- const after=await sample(),last=charge();
+ const after=await sample(), seconds=(Date.now()-start)/1000, last=charge();
  if (![before,after].every(x=>x.visible && x.ready && x.running)) throw Error('Keep the app foreground during the search test');
- const result={seconds:(Date.now()-start)/1000,ocr:after.ocr-before.ocr,frames:after.frames-before.frames,
+ if (seconds>65 || after.frames<=before.frames) throw Error('Search sample interrupted or camera transport inactive. Repeat with both devices awake.');
+ const result={seconds,ocr:after.ocr-before.ocr,frames:after.frames-before.frames,
    jpegBytes:after.bytes-before.bytes,first,last,wholePhoneDischargeMah:first.discharging && last.discharging && first.uAh>last.uAh ? (first.uAh-last.uAh)/1000 : null};
  mkdirSync(outputDir,{recursive:true});writeFileSync(outputDir+'/search.json',JSON.stringify(result,null,2));
  console.log(JSON.stringify(result));
@@ -107,7 +108,7 @@ try {
     if (window.__bvVoicePreference === 'true') voice.click();
   })()`);
  }
- await evaluate(`(()=>{window.__bvSavedContext=localStorage.getItem('busvision.station.context.v1');localStorage.removeItem('busvision.station.context.v1');window.__bvOriginalNative=window.Capacitor.nativePromise;window.Capacitor.nativePromise=function(plugin,method,options){if(plugin==='Camera'&&method==='getPhoto')return Promise.resolve({webPath:window.__bvTestImage,format:'jpeg'});if(plugin==='Filesystem'&&method==='writeFile')return Promise.resolve({uri:'test-replay-not-saved'});if(plugin==='TextToSpeech'&&method==='speak')return Promise.resolve();return window.__bvOriginalNative.apply(this,arguments);};})()`);
+ await evaluate(`(()=>{window.__bvSavedContext=localStorage.getItem('busvision.station.context.v1');localStorage.removeItem('busvision.station.context.v1');window.__bvOriginalNative=window.Capacitor.nativePromise;window.Capacitor.nativePromise=function(plugin,method,options){if(plugin==='Camera'&&method==='chooseFromGallery')return Promise.resolve({results:[{webPath:window.__bvTestImage}]});if(plugin==='Camera'&&method==='getPhoto')return Promise.resolve({webPath:window.__bvTestImage,format:'jpeg'});if(plugin==='Filesystem'&&method==='writeFile')return Promise.resolve({uri:'test-replay-not-saved'});if(plugin==='TextToSpeech'&&method==='speak')return Promise.resolve();return window.__bvOriginalNative.apply(this,arguments);};})()`);
  if(process.argv.includes('--wide')) await measureWide();
  else if(process.argv.includes('--search')) await measureSearch();
  else for(let round=0;round<2;round++)for(const sample of selected){

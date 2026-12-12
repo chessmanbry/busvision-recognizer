@@ -28,7 +28,7 @@ permissions:
 jobs:
   build:
     if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v') || startsWith(github.event.release.tag_name, 'ios-v')
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 35
     outputs:
       asset: ${{ steps.version.outputs.asset }}
@@ -49,6 +49,7 @@ jobs:
           fi
           echo "asset=BusVision-iOS-$version-Simulator.zip" >> "$GITHUB_OUTPUT"
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run ios:sync
       - run: bash scripts/package-ios.sh "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/packages"

@@ -24,5 +24,7 @@ test('gallery and camera decode once; only oversized photos allocate a bounded c
   w=614;h=461;
   const fallback=await loadPhotoFrame({webPath:'expired-uri',dataUrl:'backup'});
   assert.equal(fallback.src,'backup');
+  const media=await loadPhotoFrame({uri:'file:///temporary/bus.jpg'});
+  assert.equal(media.src,'file:///temporary/bus.jpg');
   await assert.rejects(loadPhotoFrame({webPath:'expired-uri'}),/expired/);
 });

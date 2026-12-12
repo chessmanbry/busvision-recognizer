@@ -1,3 +1,6 @@
+import project from '../../package.json' with {type: 'json'};
+
+export const APP_VERSION = project.version;
 // Bounded local diagnostics. No photos, OCR text, route numbers or device identifiers.
 const KEY = 'busvision.recognition.timings.v1';
 export function readRecognitionTelemetry(storage = globalThis.localStorage) {
@@ -10,7 +13,7 @@ export function recordRecognitionTelemetry(record, storage = globalThis.localSto
   try {
     const records = readRecognitionTelemetry(storage);
     const allowed = ['source', 'outcome', 'stage', 'decodeMs', 'vehicleMs', 'roiMs', 'ocrMs', 'ocrSetupMs', 'preprocessMs', 'ocrEngineMs', 'pipelineMs', 'totalMs', 'attempted', 'panelCount'];
-    const clean = { at: new Date().toISOString(), version: '2.0.0-rc.44' };
+    const clean = { at: new Date().toISOString(), version: APP_VERSION };
     for (const key of allowed) {
       const value = record[key];
       if (typeof value === 'string' && !key.endsWith('Ms')) clean[key] = value.slice(0, 48);

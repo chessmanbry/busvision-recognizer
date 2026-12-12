@@ -1,4 +1,5 @@
 import { WebPlugin } from '@capacitor/core';
+
 import type { BusVisionNativePlugin } from './definitions';
 
 export class BusVisionNativeWeb extends WebPlugin implements BusVisionNativePlugin {

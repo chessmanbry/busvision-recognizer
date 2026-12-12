@@ -9,7 +9,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
-import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
+import { Camera, MediaTypeSelection } from '@capacitor/camera';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { locateNearbyStation } from '../services/stationLocation.js';
@@ -323,18 +323,8 @@ export default function Recorder({ autoStartOnEntry = false }) {
 
   const takePhoto = async () => {
     setStatus('開啟拍照辨識：拍一張公車車頭後會回到 App OCR。');
-    const photo = await Camera.getPhoto({
-      source: CameraSource.Camera,
-      resultType: CameraResultType.DataUrl,
-      quality: 76,
-      width: 1600,
-      height: 1600,
-      allowEditing: false,
-      saveToGallery: false,
-      promptLabelHeader: '拍攝公車車頭',
-      promptLabelPhoto: '拍照',
-      promptLabelPicture: '相機',
-    });
+    const photo = await Camera.takePhoto({quality: 76, targetWidth: 1600, targetHeight: 1600,
+      editable: 'no', saveToGallery: false, includeMetadata: false});
     return withTimeout(loadPhotoFrame(photo),12000,'camera image load');
   };
 
@@ -342,18 +332,11 @@ export default function Recorder({ autoStartOnEntry = false }) {
     setStatus('請從相簿選擇原始公車照片。選取後會先壓縮成分析用尺寸，避免大圖 DataUrl 造成 WebView 卡死。');
     pushDebug('相簿匯入：等待選圖');
     debugLog('gallery-import-open', { mode: 'uri-resize', maxSide: 1600 });
-    const photo = await Camera.getPhoto({
-      source: CameraSource.Photos,
-      resultType: CameraResultType.Uri,
-      quality: 90,
-      allowEditing: false,
-      saveToGallery: false,
-      promptLabelHeader: '選擇公車照片',
-      promptLabelPhoto: '相簿',
-      promptLabelPicture: '照片',
-    });
-    if (!activeRef.current) return null;
-    debugLog('gallery-import-picked', { hasWebPath: Boolean(photo?.webPath), hasPath: Boolean(photo?.path), format: photo?.format || '' });
+    const {results} = await Camera.chooseFromGallery({mediaType: MediaTypeSelection.Photo,
+      allowMultipleSelection: false, limit: 1, quality: 90, editable: 'no', includeMetadata: false});
+    if (!activeRef.current || !results?.length) return null;
+    const [photo] = results;
+    debugLog('gallery-import-picked', { hasWebPath: Boolean(photo.webPath), hasPath: Boolean(photo.uri) });
     pushDebug('相簿匯入：圖片讀取與縮放中');
     setStatus('已選擇照片，正在讀取並縮小圖片...');
     const frame=await withTimeout(loadPhotoFrame(photo),12000,'gallery image load');

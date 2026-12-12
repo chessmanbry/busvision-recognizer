@@ -12,8 +12,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run build
       - run: python3 -m unittest discover -s scripts/field
       - run: npm ci --prefix server
+      - run: npm audit --prefix server --audit-level=high
       - run: npm test --prefix server

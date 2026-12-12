@@ -1,8 +1,9 @@
 import { makeCanvas } from './busFrames.js';
+import { Capacitor } from '@capacitor/core';
 
 // Decode the selected image once. The detector, sign crop and optional saved frame share it.
 export async function loadPhotoFrame(photo, maxSide = 1600) {
-  const src = photo?.webPath || photo?.dataUrl || photo?.path;
+  const src = photo?.webPath || photo?.dataUrl || (photo?.uri && Capacitor.convertFileSrc(photo.uri)) || photo?.path;
   if (!src) throw new Error('沒有可讀取的圖片');
   const image = new Image();
   image.src = src;
