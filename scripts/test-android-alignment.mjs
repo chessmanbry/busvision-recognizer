@@ -17,6 +17,21 @@ let ws; let seq=0; const pending=new Map();
 function call(method,params={}) {return new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>{pending.delete(id);reject(new Error('CDP timeout'));},60000);pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}));});}
 async function evaluate(expression){const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
 
+async function waitFor(expression, timeout, description) {
+ const until = Date.now() + timeout;
+ do {
+  try {
+   if (await evaluate(expression)) return true;
+  } catch (error) {
+   // The test reloads the page to pick up the temporary waiting target.
+   if (!/execution context.*destroyed|cannot find context/i.test(error.message)) throw error;
+  }
+  await new Promise(resolve => setTimeout(resolve, 250));
+ } while (Date.now() < until);
+ if (description) throw Error('Timed out waiting for ' + description);
+ return false;
+}
+
 const results=[];
 let preferences;
 try {
@@ -24,11 +39,13 @@ try {
  ws=new WebSocket(targets.find(t=>t.type==='page' && t.url.startsWith('https://localhost')).webSocketDebuggerUrl);
  await new Promise(r=>ws.addEventListener('open',r,{once:true}));
  ws.addEventListener('message',e=>{const m=JSON.parse(e.data);const p=pending.get(m.id);if(p){clearTimeout(p.timer);pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}});
- await new Promise(r=>setTimeout(r,1500));
+ const ready = "typeof window.Capacitor?.nativePromise === 'function' && !!document.querySelector('.bv-auto-toggle')";
+ await waitFor(ready, 30000, 'the native bridge and recognition page');
+ const previousPage = await evaluate('performance.timeOrigin');
  preferences=await evaluate("Object.fromEntries(['busvision.waitingTarget.v1','busvision.hapticsOff','busvision.appVoiceOff'].map(key=>[key,localStorage.getItem(key)]))");
  await evaluate("localStorage.setItem('busvision.hapticsOff','false');localStorage.setItem('busvision.appVoiceOff','false');");
  await evaluate(`localStorage.setItem('busvision.waitingTarget.v1',JSON.stringify({city:'taipei',routeId:'test-unmatched-feed',routeName:'208',destination:'測試方向',stop:{id:'test-stop',name:'測試站',direction:'0'},createdAt:Date.now()}));location.reload();`);
- await new Promise(r=>setTimeout(r,2000));
+ await waitFor(`performance.timeOrigin !== ${previousPage} && ${ready}`, 30000, 'the reloaded recognition page');
  await evaluate(`(()=>{window.__draw=CanvasRenderingContext2D.prototype.drawImage;window.__native=Capacitor.nativePromise;window.__cues=[];Capacitor.nativePromise=function(p,m,o){if(p==='BusVisionNative'&&m==='recognizeText'){return window.__native.apply(this,arguments).then(r=>{if(window.__image && window.__inspect){window.__inspect.push({width:r.width,height:r.height,lines:r.lines?.map(l=>[l.text,Math.round(l.confidence*100),Math.round(l.y/r.height*100)])});if(window.__inspect.length>10)window.__inspect.shift();}return r;});}if(p==='TextToSpeech'&&m==='speak'){window.__cues.push({p,text:o.text,at:Date.now()});return Promise.resolve();}if(p==='Haptics'){window.__cues.push({p,at:Date.now()});return Promise.resolve();}if(p==='Filesystem'&&m==='writeFile')return Promise.resolve({uri:'replay-not-saved'});return window.__native.apply(this,arguments);};CanvasRenderingContext2D.prototype.drawImage=function(input,...args){const fromCamera=input instanceof HTMLVideoElement || (input instanceof HTMLImageElement && input.src.startsWith('data:image/jpeg;base64,') && args.length===2 && this.canvas!==window.__scene);
  if (!fromCamera || !window.__image) return window.__draw.call(this,input,...args);
  const c=window.__scene ||= document.createElement('canvas');
@@ -47,15 +64,22 @@ try {
  window.__draw.call(ctx,im,-im.width*fit/2,-im.height*fit/2,im.width*fit,im.height*fit);
  ctx.restore();return window.__draw.call(this,c,...args);
 };})()`);
- for(let i=0;i<80;i++){
-  if(await evaluate("!!document.querySelector('.bv-video.ready')?.videoWidth && document.querySelector('.bv-auto-toggle')?.textContent.includes('暫停')"))break;
-  if(i===79)throw Error('Camera and automatic recognition did not start');
-  await new Promise(r=>setTimeout(r,250));
- }
+ await waitFor("!!document.querySelector('.bv-video.ready')?.videoWidth && document.querySelector('.bv-auto-toggle')?.textContent.includes('暫停')", 30000, 'the camera and automatic recognition');
+ // A playing preview can precede the first inference by several seconds on a cold start.
+ await waitFor(`JSON.parse(localStorage.getItem('busvision.recognition.timings.v1') || '[]')
+  .some(row => row.source === 'auto-preview-ocr' && Date.parse(row.at) >= performance.timeOrigin)`, 60000, 'the first inference');
  for(const sample of rows){
   const data=readFileSync('test-assets/public-buses/'+sample.file).toString('base64');
   await evaluate(`(async()=>{const im=new Image();im.src='data:image/jpeg;base64,${data}';await im.decode();window.__inspect=[];window.__cues=[];window.__image=im;const b=document.querySelector('.bv-auto-toggle');if(b?.textContent.includes('開始'))b.click();})()`);
   await new Promise(r=>setTimeout(r,9000));
+  // Keep the target visible while a slower device finishes its second independent read.
+  if (sample.expectedRoute === '208') {
+   const alerted = await waitFor("window.__cues.some(c=>c.text?.includes('208，方向待確認')) && window.__cues.filter(c=>c.p==='Haptics').length>=2", 25000);
+   if (!alerted) {
+    console.error('Missing 208 announcement or haptic cues');
+    process.exitCode = 1;
+   }
+  }
   results.push({file:sample.file,...await evaluate(`({alignment:document.querySelector('.bv-waiting')?.textContent,guide:document.querySelector('.bv-aim-guide')?.className,locked:document.querySelector('.bv-recognizer')?.dataset.locked==='true',inspect:window.__inspect,cues:window.__cues,cropDiagnostics:JSON.parse(localStorage.getItem('busvision.recognition.timings.v1')||'[]').filter(r=>r.source==='auto-preview-ocr').slice(-6).map(r=>[r.outcome,r.ocrMs]),route:document.querySelector('.bv-result-card .route')?.textContent})`)});
   console.log(JSON.stringify(results.at(-1)));
   mkdirSync(outputDir,{recursive:true});const shot=await call('Page.captureScreenshot',{format:'png'});writeFileSync(`${outputDir}/alignment-${sample.file}.png`,Buffer.from(shot.data,'base64'));
@@ -64,8 +88,10 @@ try {
  await new Promise(r=>setTimeout(r,9000));
  results.push({file:'blank',...await evaluate(`({alignment:document.querySelector('.bv-waiting')?.textContent,guide:document.querySelector('.bv-aim-guide')?.className,cues:window.__cues})`)});
  console.log(JSON.stringify(results.at(-1)));
- if (!results[1]?.cues?.some(c=>c.text?.includes('208，方向待確認')) || results[1]?.cues?.filter(c=>c.p==='Haptics').length < 2) process.exitCode=1;
- if (!results.slice(0,3).some(r=>r.locked && r.guide?.includes('bv-aim-bus')) || !results.at(-1).guide?.includes('bv-aim-searching')) process.exitCode=1;
+ const target = results[rows.findIndex(sample => sample.expectedRoute === '208')];
+ if (!target?.locked || !target.guide?.includes('bv-aim-bus')) process.exitCode=1;
+ const blank = results.at(-1);
+ if (!blank.guide?.includes('bv-aim-searching') || blank.cues.some(c => c.p === 'Haptics' || c.text?.includes('208'))) process.exitCode=1;
 }finally{
  if(ws?.readyState===1 && preferences)await evaluate(`(()=>{for(const [key,value] of Object.entries(${JSON.stringify(preferences)})){if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}location.reload();})()`).catch(()=>{});
  ws?.close();for(const p of pending.values())clearTimeout(p.timer);adb('forward','--remove',`tcp:${port}`);

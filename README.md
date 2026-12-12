@@ -1,12 +1,43 @@
 # BusVision 公車路線辨識器
 
-**BusVision Bus Route Recognizer**
+**BusVision Bus Route Recognizer · Android 與 iOS 測試版 2.0.0-rc.45**
 
-Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本為 2.0.0-rc.45，版本碼 45。Android 從桌面開啟、從其他頁面切到「辨識」，或設定站點返回時，都會開啟後鏡頭並開始自動辨識。首次使用須允許相機權限。「暫停自動」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從系統背景回到仍開著的辨識頁時，可按「自動辨識」恢復。
+站在站牌前等 208，手機畫面裡可能同時有車頭的「208」、下方的車牌「533-FL」和路旁廣告。BusVision 先找出公車，再放大追蹤車體，從車頭或側窗的電子燈牌讀取路線。對看不清遠處小字的乘客來說，這能減少一邊找車、一邊手動放大的操作。
 
-## rc.45 雙平台更新
+這是開發中的候車輔助工具。畫面、語音和震動會分別提示「找到車」與「讀到路線」。若聽到「候車路線號碼符合 208，方向待確認」，請再核對目的地或詢問司機。車框只標示公車所在位置。
 
-Android、iOS、共用橋接與 CLI 均鎖定 Capacitor 9.2.0。Android 最低支援 8.0（API 26），iOS 最低支援 16.0。iOS 由 SwiftUI 啟動並從 npm 鎖定的原始碼編譯原生框架。拍照與匯入使用第 9 版相機介面，車體與燈牌在裝置上處理。Android APK 及 iOS 模擬器套件可在同一個 [rc.45 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.45) 下載。
+**[閱讀 rc.45 完整圖文介紹](docs/rc45.md) · [下載 GitHub 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.45) · [查看實拍測試集與授權](test-assets/public-buses/README.md)**
+
+| 使用環境 | 下載與使用方式 |
+| --- | --- |
+| Android 8.0 以上 | 下載 [Android 測試 APK](https://github.com/chessmanbry/busvision-recognizer/releases/download/v2.0.0-rc.45/BusVision-Android-2.0.0-rc.45.apk) 到手機安裝。已使用同簽章 rc.44 的人可直接更新。 |
+| Mac 上的 iPhone 模擬器 | 下載 [iOS Simulator ZIP](https://github.com/chessmanbry/busvision-recognizer/releases/download/v2.0.0-rc.45/BusVision-iOS-2.0.0-rc.45-Simulator.zip) 並解壓，依 [iOS 安裝說明](README_IOS.md) 操作。iPhone 實機安裝需要另行簽署，最低版本為 iOS 16。 |
+
+## 第一次使用
+
+1. 開啟「辨識」並允許相機。保持手機直向，讓整輛公車進入畫面。支援超廣角的裝置會從較寬視角開始。
+2. 保持「自動取景」開啟。畫面鎖定車體後會自動放大。車已經開到面前時，也可以對準車側的電子燈牌。
+3. 想試特定路線時，進「公車查詢」選路線、去返程和上車站，再按「我要搭這班」。只有號碼符合時，才會給候車目標的雙短震提示。
+4. 使用 TalkBack 或 VoiceOver 時，可關閉「App 語音報讀」，讓螢幕閱讀器接收確認訊息。按「候車與辨識資訊」可重看結果。
+
+**手邊沒有公車也可以試。** 把下方任一張測試照存到手機，再開啟「辨識操作」→「匯入圖片」。第一張同時有路線和車牌。第二張已遮住車頭燈牌與站牌路線表，可以單獨測試車側辨識。
+
+| 車頭的路線是 208 | 車側的路線是 100 |
+| --- | --- |
+| [![車頭上方顯示 208，保險桿附近另有車牌 533-FL](test-assets/public-buses/route-208.jpg)](test-assets/public-buses/route-208.jpg) | [![斜向公車的車頭燈牌已遮住，側窗上仍亮著 100](test-assets/public-buses/side-100-oblique.jpg)](test-assets/public-buses/side-100-oblique.jpg) |
+| Sap32aaa，[原圖與 CC BY-SA 3.0 授權](test-assets/public-buses/README.md) | Antonio Vera，縮圖並遮蔽車頭與站牌，[原圖與 CC BY-SA 2.0 授權](test-assets/public-buses/README.md) |
+
+## rc.45 改了什麼
+
+本版把 Android、iOS 和共用程式移到同一版 Capacitor，更新拍照、相簿匯入與 iOS 啟動流程，並把版本檢查和套件安全檢查放進 GitHub 自動測試。前幾版加入的車體優先辨識、正側面燈牌定位、廣角搜尋和自動取景，都納入這次升級的驗證範圍。
+
+在 Android 模擬器各重播兩次，車頭 208 與斜側面 100 都讀對。將同一張圖的側牌也遮住，兩次都停止報號。另一張字距很窄的側面 100 仍會漏讀。這組小樣本用來檢查特定問題，街頭準確率仍需更多不同天候、距離和車型的實測。[逐項結果與測試方法](docs/rc45.md#測試結果怎麼看)
+
+### 版本與建置
+
+Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本碼 45。「暫停自動辨識」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從背景回到辨識頁時，可按「開始自動辨識」恢復。
+
+Android、iOS、共用橋接與 CLI 均鎖定 Capacitor 9.2.0。iOS 由 SwiftUI 啟動，透過 Swift Package Manager 從 npm 鎖定的原始碼編譯原生框架。拍照與匯入使用第 9 版相機介面。車體與燈牌在裝置上處理。
 
 9.2.0 限制可呼叫原生功能的頁面來源與框架，並改善 Android 關閉畫面時釋放 WebView 的行為。專案使用 Android Gradle Plugin 9.4.1 及 Gradle 9.8.2。[Capacitor 9.2.0 發布說明](https://github.com/ionic-team/capacitor/releases/tag/9.2.0)
 
@@ -25,7 +56,7 @@ BUSVISION_REPORT_DIR=test-results/led node scripts/benchmark-public-buses.mjs SE
 BUSVISION_REPORT_DIR=test-results/lens node scripts/benchmark-public-buses.mjs SERIAL --wide
 ```
 
-### Galaxy S22 Ultra 實測
+### Galaxy S22 Ultra 歷史基準（rc.41 與 rc.44）
 
 rc.41 與 rc.44 在同一支手機上重播相同的三張公車照片及一張只有數字 533 的空場景，每張兩輪。計時從按下匯入至 App 記錄該次結果，包括影像解碼、車體辨識與燈牌 OCR。選圖器、寫檔及語音使用測試替身。第一輪包含模型啟動時間。
 
@@ -48,7 +79,7 @@ iOS build 45 的模擬器下載、驗證範圍及定期更新方式見 [iOS 測�
 - 「公車查詢」可搜尋雙北路線、選主管城市；點路線後看去程／返程及沿途站牌。資料來自官方 blobbus 與 ntpcbus 的 Route、Stop、EstimateTime，不是第三方「台北等公車」App 的私人 API；未接入車輛 GPS、票價或路線軌跡 API。
 - 2026-11-14 備份索引有臺北 416、新北 637 筆去重路線，共 1,053 筆（含支線）。北大周邊依三峽校區中心 1.2 公里直線距離內有站牌篩選，共 51 條；不是熱門排名或步行距離。
 - 路線與站牌在前景查詢時更新，記憶體快取最多 24 小時；預估到站每 30 秒更新。超過 2 分鐘的預估資料不顯示分鐘，離線時只保留備份路線索引。
-- 每個站牌可「設為辨識站點」。手動選站後載入該實體站位行經路線，保留 30 分鐘，可在辨識頁清除；未使用 GPS 自動定位，也不把到站預估當成車輛確實出現的證明。
+- 每個站牌可「設為辨識站點」。手動選站後載入該實體站位行經路線，保留 30 分鐘，可在辨識頁清除。按「附近站牌」可另外使用 GPS。預估到站與鏡頭實際讀號會分開顯示。
 - 站點只核對視覺候選：不符的號碼繼續嘗試其他候選，仍不符就提示並停止報讀；絕不把 332 硬改成 932。選錯站點、臨時改道或官方漏資料可能造成拒絕正確結果，可清除站點再試。
 - rc33 通過 35 項程式測試。前版 rc29 已在 S22 Ultra 驗證兩市到站資料及去返程操作。
 - S22 Ultra 的 rc29 照片重播讀出 932 與 208，605 和紅2仍漏讀。三張公開照共六輪的分析耗時為 106～500 毫秒。詳細條件見 Word 報告。
@@ -83,10 +114,10 @@ adb devices
 adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-可從 GitHub Releases 下載預先建置的 Android 測試 APK。若使用附 APK 的來源壓縮檔，可直接安裝其中的 `release/app-debug.apk`。
+直接下載 GitHub Release 的 APK 時，在下載目錄執行下列指令。
 
 ```bash
-adb install -r release/app-debug.apk
+adb install -r BusVision-Android-2.0.0-rc.45.apk
 ```
 
 若手機回報簽章不同，請先匯出現有辨識紀錄並確認舊版的簽章來源，再決定更新方式。解除安裝會移除 App 內部資料。
@@ -105,7 +136,7 @@ Android 辨識頁左上角的「附近站牌」會要求定位權限，並使用
 
 ## 辨識流程
 
-rc.42 共用離線 COCO-SSD 的 bus 類別與 0.55 門檻。立即辨識、拍照、匯入與影片回放先在同一影格定位車體，再裁出車頭上方或側窗的燈牌區。未定位到公車時，OCR 呼叫數為零。自動模式追蹤每輛車的獨立讀值；相交時清除證據。照片出現多輛車時會提示重新對準。
+從 rc.42 起共用離線 COCO-SSD 的 bus 類別與 0.55 門檻。立即辨識、拍照、匯入與影片回放先在同一影格定位車體，再裁出車頭上方或側窗的燈牌區。未定位到公車時，OCR 呼叫數為零。自動模式追蹤每輛車的獨立讀值，相交時清除證據。照片出現多輛車時會提示重新對準。
 
 自動取景預設啟用。連續兩張影格找到同一輛公車後，預覽跟隨車體位置與大小。分析仍看完整視野。手勢或倍率滑桿可切到手動，按「自動取景」可恢復。Android 使用 CameraX 原生預覽；搜尋時只傳最長邊 320 像素的縮圖。車體確認後才取回同一影格的高解析度資料，讀取紅色或琥珀色燈牌。支援手動感光元件的裝置會以自動測光估算感光度，優先嘗試 1/250 秒或更短的曝光，漏讀時交替嘗試 1/120 秒。光線或硬體條件不足時交回相機自動曝光。不同車款的 LED 掃描頻率仍需外場驗證。
 
@@ -120,8 +151,8 @@ rc.43 匯入照片時直接解碼並共用影像。拍照操作等候相機釋�
 已安裝測試 APK 的手機可透過下列指令進行配對重播。將 SERIAL 替換為手機序號，兩版使用不同的輸出資料夾。`--assert` 會檢查已知的 208 正例及錯報。報告逐筆列出漏讀。第一輪可能包含模型載入，系統選圖器、語音與寫檔以測試替身隔離，圖片解碼與辨識在手機上執行。空場景測試預熱 10 秒，量測 60 秒的 OCR 次數、傳輸量與整機電量計變化。
 
 ```sh
-BUSVISION_REPORT_DIR=test-results/rc42 node scripts/benchmark-public-buses.mjs SERIAL --assert
-BUSVISION_REPORT_DIR=test-results/rc42 node scripts/benchmark-public-buses.mjs SERIAL --search
+BUSVISION_REPORT_DIR=test-results/rc45/photos node scripts/benchmark-public-buses.mjs SERIAL --assert
+BUSVISION_REPORT_DIR=test-results/rc45/search node scripts/benchmark-public-buses.mjs SERIAL --search
 node scripts/test-android-alignment.mjs SERIAL --moving
 ```
 
@@ -166,11 +197,15 @@ Android 與 iOS 共用 React 介面、離線車體模型、LED 定位、候選�
 | `tests/` | 回歸測試 |
 | `android/` | Android 主程式 |
 | `plugins/bus-vision-native/` | 現有原生插件 |
-| `release/app-debug.apk` | 本次預先編譯的 Android 測試包 |
+| [rc.45 圖文指南](docs/rc45.md) | 操作、判讀範例、技術原理、實驗與問題回報 |
+| [GitHub Release](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.45) | 預先編譯的 Android 測試包與 iOS 模擬器 ZIP |
 
 專案壓縮檔省略 `node_modules`、本機 SDK 路徑及建置快取。請使用鎖定的 `package-lock.json` 安裝依賴。
 
-### rc.34：候車目標與車體提示（Android）
+<details>
+<summary>過往版本的操作及測試紀錄（rc.34、rc.35）</summary>
+
+### rc.34 候車目標與車體提示（Android）
 
 公車查詢 → 選路線 → 選去／返程 → 在上車站按「我要搭這班」。
 這是 App 內、兩小時內有效的候車目標，不會通知司機或向官方預約。
@@ -193,6 +228,8 @@ Android 與 iOS 共用 React 介面、離線車體模型、LED 定位、候選�
 辨識畫面的「候車與辨識資訊」可重看站點、到站時間及辨識結果，按 × 關閉。手動開啟的資訊會等使用者讀完。即時車體與路線提示可單獨關閉，預設至少八秒，每個字保留一秒。相機倍率按鈕依序切換 1、2、3 倍數位放大，OCR 使用相同的中央取景，車體偵測持續搜尋整個相機畫面。
 
 車體偵測每輪完成後等待 280 毫秒再取新影格，保留連續兩次確認和震動冷卻。平時 OCR 週期調為約 2.2 秒，目標快到站時約一秒，實際速度依手機與畫面複雜程度而異。相機請求 1080p，實際解析度由裝置決定。LED 亮區搜尋在獨立執行緒執行，超過 900 毫秒就略過該輪亮區搜尋。真實動態車輛、夜間眩光及 TalkBack 使用體驗仍需要外場驗證。
+
+</details>
 
 ## Mac 雙手機外測記錄器
 

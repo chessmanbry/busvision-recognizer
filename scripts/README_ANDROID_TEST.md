@@ -1,6 +1,6 @@
 # Android 實機測試腳本
 
-使用 Node.js 22 以上及 Android SDK platform-tools。手機解鎖、允許 USB 偵錯並裝好 BusVision debug APK。腳本會自動選擇唯一已授權裝置；多支裝置請加 `--serial`。若找不到 adb，設定 `ADB` 為它的完整路徑。
+使用 Node.js 24 以上及 Android SDK platform-tools。手機解鎖、允許 USB 偵錯並裝好 BusVision debug APK。腳本會自動選擇唯一已授權裝置，多支裝置請加 `--serial`。若找不到 adb，設定 `ADB` 為它的完整路徑。正側面燈牌、廣角與移動追蹤的指令和判讀方式見 [rc.45 重現測試](../docs/rc45.md#重現測試)。
 
 基本檢查：
 
