@@ -355,6 +355,8 @@ export default function Recorder({ autoStartOnEntry = false }) {
     setLastRoute(route);setConfidence(score);setStatus(`已辨識：${route}`);
     const repeated=lastSpokenRef.current.route===key && now-lastSpokenRef.current.at<30000;
     if (repeated && source==='auto-preview-ocr') return;
+    // A new manual request still needs an accessible result during speech cooldown.
+    if (repeated && mutedRef.current) setAnnouncement(targetAnnouncement(route,destination,readWaitingTarget()));
     const raw=result.lines.map(l=>l.text).join(' ');
     const lines=result.selection.candidates.map(c=>({...mapSignLine(c.line,band,result),label:c.route,score:c.score}));
     const rect=best ? mapSignLine(best.line,band,result) : band;
@@ -595,7 +597,12 @@ export default function Recorder({ autoStartOnEntry = false }) {
               aria-label="相機變焦" aria-valuetext={`${zoom} 倍，${zoom<1 ? "廣角" : hwMax && zoom<=hwMax ? "相機變焦" : "數位放大"}`} onChange={e=>chooseZoom(Number(e.target.value))}/></label>
           <InfoPopup><WaitingAssistant key={stationDisplay?.selectedAt} station={stationDisplay} videoRef={videoRef}
             running={running && previewReady} commit={commit} detector={detector} recognize={recognize}
-            onScene={onScene} live={live} camera={nativeCamera} />
+            onScene={onScene} live={live} camera={nativeCamera}
+            onOverheat={()=>{
+              stopAuto({showStatus:false});void stopCamera();
+              const message='手機過熱，已關閉相機。請等降溫後再按開始自動辨識。';
+              reportStatus(message);showNotice(message);
+            }} />
           {lastRoute !== '—' && confidence > 0 && (
             <div className={`bv-result-card ${confidence >= .72 ? 'high' : 'mid'}`}>
               <span className="label">{confidence >= .72 ? '辨識到' : '待確認'}</span>

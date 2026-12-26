@@ -20,6 +20,7 @@ final class ZoomFrames {
     private final android.app.Activity activity;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Executor main;
+    private final android.os.PowerManager power;
     private ProcessCameraProvider provider;
     private Camera camera;
     private volatile long displayed;
@@ -61,7 +62,9 @@ final class ZoomFrames {
         boolean manual=capabilities!=null && java.util.Arrays.stream(capabilities)
             .anyMatch(c->c==CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR);
         long metered=autoTime;
-        long target=mode.equals("flicker") ? 8_333_333L : Math.min(4_000_000L,metered);
+        // At high gain a forced fast shutter can underexpose both the bus and the sign.
+        boolean dark=metered>=12_000_000L && autoIso>=400;
+        long target=mode.equals("flicker") ? 8_333_333L : dark ? Math.min(16_666_667L,metered) : Math.min(4_000_000L,metered);
         var options=new CaptureRequestOptions.Builder();
         if (!mode.equals("auto") && manual && times!=null && isos!=null && metered>0 && autoIso>0 &&
                 now()-lastAutoAt<6000 && target>0) {
@@ -85,11 +88,17 @@ final class ZoomFrames {
         JSObject data=new JSObject();
         data.put("jpeg",Base64.encodeToString(bytes,Base64.NO_WRAP));data.put("rotation",image.rotation);
         data.put("displayed",displayed);data.put("seq",image.seq);data.put("lens",lens);
+        if(small && power!=null) {
+            data.put("lowPower",power.isPowerSaveMode());
+            if(android.os.Build.VERSION.SDK_INT>=29) data.put("thermal",power.getCurrentThermalStatus());
+        }
         frameBytes=bytes.length;
         return data;
     }
     ZoomFrames(android.app.Activity activity) {
-        this.activity=activity; main=ContextCompat.getMainExecutor(activity);
+        this.activity=activity;
+        power=(android.os.PowerManager)activity.getSystemService(android.content.Context.POWER_SERVICE);
+        main=ContextCompat.getMainExecutor(activity);
     }
     void start(PluginCall call) {
         stop();
@@ -140,7 +149,7 @@ final class ZoomFrames {
                 view=NativeCameraHost.getInstance().previewSurface();
                 view.setScaleType(androidx.camera.view.PreviewView.ScaleType.FIT_CENTER);
                 displayed=0;view.setFrameUpdateListener(main,timestamp->displayed++);
-                preview=new Preview.Builder().build();
+                preview=new Preview.Builder().setTargetFrameRate(new Range<>(15,24)).build();
                 preview.setSurfaceProvider(view.getSurfaceProvider());
                 camera=provider.bindToLifecycle((LifecycleOwner)activity,CameraSelector.DEFAULT_BACK_CAMERA,preview,analysis);
                 analysis.setAnalyzer(worker,new ImageAnalysis.Analyzer(){

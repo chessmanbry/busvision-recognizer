@@ -78,6 +78,9 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                         self.baseZoom = base
                         try device.lockForConfiguration()
                         device.videoZoomFactor = device.minAvailableVideoZoomFactor
+                        if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= 24 && $0.maxFrameRate >= 24 }) {
+                            device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 24)
+                        }
                         if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
                         if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
                         device.unlockForConfiguration()
@@ -152,8 +155,20 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             guard let jpeg = self.context.jpegRepresentation(of: image, colorSpace: self.colorSpace, options: options) else {
                 call.reject("Camera JPEG unavailable"); return
             }
-            call.resolve(["jpeg": jpeg.base64EncodedString(), "seq": seq, "rotation": 0,
-                          "lens": self.device?.localizedName ?? ""])
+            var result: [String: Any] = ["jpeg": jpeg.base64EncodedString(), "seq": seq, "rotation": 0,
+                                         "lens": self.device?.localizedName ?? ""]
+            if small {
+                let process = ProcessInfo.processInfo
+                result["lowPower"] = process.isLowPowerModeEnabled
+                switch process.thermalState {
+                case .nominal: result["thermal"] = 0
+                case .fair: result["thermal"] = 1
+                case .serious: result["thermal"] = 3
+                case .critical: result["thermal"] = 4
+                @unknown default: result["thermal"] = 2
+                }
+            }
+            call.resolve(result)
         }
     }
 
@@ -166,7 +181,8 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 let mode = call.getString("mode") ?? "auto"
                 let format = d.activeFormat
                 let metered = CMTimeGetSeconds(d.exposureDuration)
-                let proposed = mode == "flicker" ? 1.0/120 : min(1.0/250, metered)
+                let dark = metered >= 0.012 && d.iso >= 400
+                let proposed = mode == "flicker" ? 1.0/120 : min(dark ? 1.0/60 : 1.0/250, metered)
                 let seconds = min(CMTimeGetSeconds(format.maxExposureDuration), max(CMTimeGetSeconds(format.minExposureDuration), proposed))
                 let iso = d.iso * Float(metered/seconds)
                 if mode != "auto", d.isExposureModeSupported(.custom), seconds.isFinite, seconds > 0,

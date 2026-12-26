@@ -33,11 +33,32 @@ export function busBoxes(predictions, input, frame) {
   return boxes;
 }
 
+// Estimate light on the small detector input. Preserve the original for LED/OCR.
+export function liftShadows(rgba) {
+  let sum=0, count=0;
+  for(let i=0;i<rgba.length;i+=64) {
+    sum+=(rgba[i]+2*rgba[i+1]+rgba[i+2])/4;count++;
+  }
+  const mean=sum/count;
+  if(!(mean>3 && mean<53))return false;
+  const lut=new Uint8ClampedArray(256), gain=Math.min(2.4,55/mean);
+  for(let i=0;i<256;i++)lut[i]=i*gain/(1+(gain-1)*i/255);
+  for(let i=0;i<rgba.length;i+=4) {
+    rgba[i]=lut[rgba[i]];rgba[i+1]=lut[rgba[i+1]];rgba[i+2]=lut[rgba[i+2]];
+  }
+  return true;
+}
+
 export async function detectBuses(detector, frame, input) {
   const scale = Math.min(1, 320 / Math.max(frame.width, frame.height));
   const w = Math.round(frame.width * scale), h = Math.round(frame.height * scale);
   if (input.width !== w || input.height !== h) { input.width=w; input.height=h; }
-  input.getContext('2d').drawImage(frame, 0, 0, w, h);
+  const ctx=input.getContext('2d',{willReadFrequently:true});
+  ctx.drawImage(frame,0,0,w,h);
+  if(ctx.getImageData) {
+    const thumbnail=ctx.getImageData(0,0,w,h);
+    if(liftShadows(thumbnail.data))ctx.putImageData(thumbnail,0,0);
+  }
   return busBoxes(await detector.detect(input, 8), input, frame);
 }
 

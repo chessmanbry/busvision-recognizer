@@ -9,11 +9,12 @@ const outputDir = process.env.BUSVISION_REPORT_DIR || 'test-results/public-buses
 if (!serial) throw new Error('Usage: node scripts/benchmark-public-buses.mjs SERIAL');
 const pkg = 'com.chessman.busvision2.recognizer';
 const adb = (...args) => execFileSync(adbPath, ['-s', serial, ...args], { timeout: 30000, maxBuffer: 12e6 });
-const led = process.argv.includes('--led');
+const night = process.argv.includes('--night');
+const led = night || process.argv.includes('--led');
 const rows = JSON.parse(readFileSync('test-assets/public-buses/'+(led?'led-panels.json':'manifest.json'),'utf8'));
 // A synthetic number on a blank scene reproduces the detached-plate false announcement.
 const side = led && rows.find(r=>r.view==='side' && r.expectedRoute && !r.allowUnconfirmed);
-const selected = [...rows, ...(side?[{file:'masked-side-display',image:side.file,mask:side.display,expectedRoute:null}]:[]),
+const selected = [...rows.filter(row=>!night || row.expectedRoute && !row.allowUnconfirmed), ...(side?[{file:'masked-side-display',image:side.file,mask:side.display,expectedRoute:null}]:[]),
  {file:'no-bus-number',expectedRoute:null}];
 adb('shell','am','start','-W','-n',`${pkg}/com.chessman.busvision2.MainActivity`);
 const pid = adb('shell','pidof',pkg).toString().trim().split(' ')[0];
@@ -70,6 +71,41 @@ async function measureSearch() {
  mkdirSync(outputDir,{recursive:true});writeFileSync(outputDir+'/search.json',JSON.stringify(result,null,2));
  console.log(JSON.stringify(result));
 }
+// Inject the platform status at the camera bridge. Never change the phone's thermal settings.
+async function checkThermalPause() {
+ await evaluate(`(()=>{
+   const bridge=Capacitor.nativePromise;
+   window.__testHeat=false;
+   Capacitor.nativePromise=async function(p,m,o) {
+     const result=await bridge.apply(this,arguments);
+     if(p==='BusVisionNative' && m==='zoomFrame' && o?.search && result?.jpeg){
+       window.__testHeat=true;
+       return {...result,thermal:4};
+     }
+     return result;
+   };
+   const toggle=document.querySelector('.bv-auto-toggle');
+   if(toggle?.textContent.includes('開始'))toggle.click();
+ })()`);
+ for(let n=0;n<150;n++){
+   const report=await evaluate(`({
+     injected:window.__testHeat,
+     stopped:document.querySelector('.bv-auto-toggle')?.textContent.includes('開始'),
+     released:document.querySelector('.bv-video')?.srcObject===null && !document.querySelector('.native-live'),
+     announced:document.querySelector('[role="status"]')?.textContent.includes('手機過熱'),
+     shown:document.querySelector('.bv-event')?.textContent.includes('手機過熱')
+   })`);
+   if(report.injected && report.stopped && report.released && report.announced && report.shown){
+     console.log(JSON.stringify(report));
+     mkdirSync(outputDir,{recursive:true});
+     writeFileSync(outputDir+'/thermal.json',JSON.stringify(report,null,2));
+     return;
+   }
+   await new Promise(resolve=>setTimeout(resolve,200));
+ }
+ throw Error('Heat simulation did not pause auto recognition, release the camera and notify the passenger');
+}
+
 async function measureWide() {
  const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  await evaluate("(()=>{const b=document.querySelector('.bv-auto-toggle');if(b?.textContent.includes('開始'))b.click();})()");
@@ -126,7 +162,8 @@ try {
   })()`);
  }
  await evaluate(`(()=>{window.__bvSavedContext=localStorage.getItem('busvision.station.context.v1');localStorage.removeItem('busvision.station.context.v1');window.__bvOriginalNative=window.Capacitor.nativePromise;window.Capacitor.nativePromise=function(plugin,method,options){if(plugin==='Camera'&&method==='chooseFromGallery')return Promise.resolve({results:[{webPath:window.__bvTestImage}]});if(plugin==='Camera'&&method==='getPhoto')return Promise.resolve({webPath:window.__bvTestImage,format:'jpeg'});if(plugin==='Filesystem'&&method==='writeFile')return Promise.resolve({uri:'test-replay-not-saved'});if(plugin==='TextToSpeech'&&method==='speak')return Promise.resolve();return window.__bvOriginalNative.apply(this,arguments);};})()`);
- if(process.argv.includes('--wide')) await measureWide();
+ if(process.argv.includes('--thermal')) await checkThermalPause();
+ else if(process.argv.includes('--wide')) await measureWide();
  else if(process.argv.includes('--search')) await measureSearch();
  else {
    environment.first=conditions();
@@ -139,7 +176,7 @@ try {
  if(checkReader && !results.some(r=>r.readerAnnouncementVerified))process.exitCode=1;
  if(results.length) {
    mkdirSync(outputDir,{recursive:true});
-   const scope=led
+   const scope=night ? 'Synthetic low light at 32 percent brightness. Includes masked and no-bus controls, not a night field trial.' : led
      ? 'Labeled real front and side displays, including a banded unreadable panel, plus a synthetic no-bus scene. Two rounds using the installed app.'
      : '3 public licensed still images and 1 synthetic no-bus number, 2 sequential rounds, production gallery pipeline; native picker, speech and persistence stubbed; station context disabled; assistant visual labels, no independent double annotation; not a representative accuracy or field latency study';
    writeFileSync(outputDir+'/public-photo-benchmark.json',JSON.stringify({date:new Date().toISOString(),environment,scope,results},null,2));
@@ -162,6 +199,13 @@ async function measurePhotos() {
       const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,640,480);x.fillStyle='#000';
       x.font='bold 84px sans-serif';x.fillText('533',165,125);window.__bvTestImage=c.toDataURL('image/jpeg');})()`);
   }
+  if (night) await evaluate(`(async()=>{
+    // Controlled attenuation only. No device photographs or route-specific pixel edits.
+    const im=new Image();im.src=window.__bvTestImage;await im.decode();
+    const c=document.createElement('canvas');c.width=im.width;c.height=im.height;
+    const ctx=c.getContext('2d');ctx.fillStyle='black';ctx.fillRect(0,0,c.width,c.height);
+    ctx.globalAlpha=.32;ctx.drawImage(im,0,0);window.__bvTestImage=c.toDataURL('image/jpeg',.96);
+  })()`);
   const before=await evaluate(`JSON.parse(localStorage.getItem('busvision.recognition.timings.v1')||'[]').filter(r=>r.source==='gallery-photo-ocr').at(-1)?.at||''`);
   await evaluate(`(()=>{if(document.visibilityState!=='visible')throw new Error('Keep phone unlocked and BusVision visible');const toggle=document.querySelector('#bv-actions-toggle');if(toggle?.getAttribute('aria-expanded')==='false')toggle.click();})()`);
   await evaluate(`(()=>{window.__bvStarted=Date.now();[...document.querySelectorAll('.bv-rec-action-list button, .four-actions button')].find(b=>b.textContent.includes('匯入圖片')).click();})()`);
@@ -180,7 +224,7 @@ async function measurePhotos() {
   const announced=result.timing.outcome==='recognized' ? result.route : null;
   results.push({file:sample.file,round:round+1,expected:sample.expectedRoute,announced,exactMatch:announced===sample.expectedRoute,...result});console.log(JSON.stringify(results.at(-1)));
   const missedGate=sample.file==='no-bus-number' && (result.timing.outcome!=='no-bus' || result.timing.attempted!==0);
-  const mustRead=led && !sample.allowUnconfirmed || sample.expectedRoute==='208';
+  const mustRead=(led && !sample.allowUnconfirmed) || ['208','605'].includes(sample.expectedRoute);
   if(process.argv.includes('--assert') && (missedGate || result.timing.outcome==='error' ||
      (announced || mustRead) && announced!==sample.expectedRoute)) process.exitCode=1;
  }

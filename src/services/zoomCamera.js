@@ -6,10 +6,11 @@ export async function openZoomCamera(current) {
   const session=crypto.randomUUID();
   const {min=1,max,initial=1,searchThumbnails}=await native.startZoomCamera({session});
   const canvas=document.createElement('canvas'), thumb=document.createElement('canvas');
-  let searchSeq=-1;
+  let searchSeq=-1, thermal=0, lowPower=false;
   let seq=-1, stream, stopped=false, extension=1, pending, lens='', burstUntil=0, burstTimer;
   async function paint(search=false,captured=null){
-    const target=search?thumb:canvas;
+    // An OCR snapshot must not be overwritten by a field recording burst.
+    const target=search ? thumb : captured==null ? canvas : document.createElement('canvas');
     for(let n=0;n<30 && current() && !stopped;n++){
       const after=search?searchSeq:seq;
       const f=await native.zoomFrame({session,after,search,...(captured==null?{}:{captured})});
@@ -24,7 +25,9 @@ export async function openZoomCamera(current) {
       const ctx=target.getContext('2d');
       ctx.save();ctx.translate(w/2,h/2);ctx.rotate(f.rotation*Math.PI/180);
       ctx.scale(extension,extension);ctx.drawImage(img,-img.width/2,-img.height/2);ctx.restore();
-      if(search) searchSeq=f.seq;else seq=f.seq;
+      if(search) {
+        searchSeq=f.seq;thermal=f.thermal??0;lowPower=!!f.lowPower;
+      } else if(captured==null) seq=f.seq;
       lens=f.lens;
       return target;
     }
@@ -52,7 +55,7 @@ export async function openZoomCamera(current) {
       async search(){
         if(!searchThumbnails){const image=await refresh();return {image,id:seq,full:()=>image};}
         const image=await paint(true),id=searchSeq;
-        return {image,id,full:()=>paint(false,id)};
+        return {image,id,thermal,lowPower,full:()=>paint(false,id)};
       },
       burst(){if(Date.now()>=burstUntil){burstUntil=Date.now()+2700;void recordFrames();}},
       layout:options=>native.layoutZoomPreview({...options,session}),

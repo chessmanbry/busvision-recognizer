@@ -1,4 +1,5 @@
-import {useEffect,useRef,useState} from 'react';
+import {scanPlan} from '../services/scanPlan.js';
+import {useEffect,useEffectEvent,useRef,useState} from 'react';
 import {Haptics,ImpactStyle} from '@capacitor/haptics';
 import {associate,corroborateFragments,observe} from '../services/busEvidence.js';
 import {readWaitingTarget,clearWaitingTarget} from '../services/waitingTarget.js';
@@ -11,7 +12,8 @@ import {detectBuses,freezeVideo,makeCanvas,cropFrame,signBand} from '../services
 import {recordRecognitionTelemetry} from '../services/recognitionTelemetry.js';
 import {readGpsStation} from '../services/nearbyStation.js';
 
-export default function WaitingAssistant({videoRef,running,station,commit,detector,recognize,onScene,live,camera}) {
+export default function WaitingAssistant({videoRef,running,station,commit,detector,recognize,onScene,live,camera,onOverheat}) {
+  const pauseForHeat=useEffectEvent(onOverheat);
   const [alignment,setAlignment]=useState('準備車體偵測');
   const [target,setTarget]=useState(readWaitingTarget);
   const [haptics,setHaptics]=useState(()=>localStorage.getItem('busvision.hapticsOff')!=='true');
@@ -57,6 +59,8 @@ export default function WaitingAssistant({videoRef,running,station,commit,detect
         const cam=camera.current;
         const sample=cam ? await cam.search() : null;
         if (!current()) return;
+        const power={thermal:sample?.thermal,lowPower:sample?.lowPower};
+        if (scanPlan(power).pause) { pauseForHeat(); return; }
         const id=sample?.id ?? (v.getVideoPlaybackQuality?.().totalVideoFrames || v.currentTime);
         if (id===lastFrame) return;
         lastFrame=id;
@@ -78,22 +82,22 @@ export default function WaitingAssistant({videoRef,running,station,commit,detect
         onScene(lastLock?.box,frame,lock && Math.floor((lock.misses || 0)/2)%2 ? 'flicker' : 'fast');
         setAlignment(visible.some(t=>t.crowded) ? '公車重疊，等待車體分開' :
           stable.length ? '已找到公車，正在讀取燈牌' : boxes.length ? '正在確認車體' : '尋找公車中');
-        if (!boxes.length) {
-          misses++;
-          if (misses>=4 && !approaching.current) delay=850;
-        } else { misses=0; delay=180; }
+        misses=boxes.length ? 0 : misses+1;
+        const plan=scanPlan({...power,empty:misses,approaching:approaching.current,vehicle:!!boxes.length,
+          confirmed:!!lock && at<lock.nextRead});
+        delay=plan.delay;
         if (!stable.length && at-lastSample>=4000) {
           recordRecognitionTelemetry({source:'auto-preview-ocr',stage:'vehicle',outcome:'searching',attempted:0,vehicleMs,totalMs:performance.now()-start});
           lastSample=at;
         }
-        if (!stable.length) return;
+        const pending=stable.filter(bus=>!(at<bus.nextRead));
+        if (!pending.length) return;
         const overview=frame;
         if (sample) {
-          const full=await sample.full();
+          frame=await sample.full();
           if (!current()) return;
-          frame=cropFrame(full,{x:0,y:0,w:full.width,h:full.height});
         }
-        for (const bus of stable) {
+        for (const bus of pending) {
           if (!current()) break;
           const box=bus.box.map((n,i)=>Math.round(n*(i%2?frame.height/overview.height:frame.width/overview.width)));
           const band=signBand(box), crop=cropFrame(frame,band);
@@ -111,7 +115,7 @@ export default function WaitingAssistant({videoRef,running,station,commit,detect
           const context=selected || readGpsStation();
           const ocrStart=performance.now();
           const result=await runNativePipeline(crop,{recognize,context,isCurrent:current,
-            budgetMs:canUseNativeOcr() ? 2500 : 12000,sideSign:band.side});
+            maxAttempts:plan.attempts,budgetMs:canUseNativeOcr() ? 2500 : 12000,sideSign:band.side});
           if (!current()) break;
           setAlignment(result.panels.length ? '已找到公車燈牌，正在確認路線' : '已找到公車，等待燈牌清晰');
           const pick=result.selection, tokens=[...new Set(pick.candidates.map(c=>c.route))];
@@ -133,6 +137,7 @@ export default function WaitingAssistant({videoRef,running,station,commit,detect
           recordRecognitionTelemetry(timings);
           fieldEvent('ocr',{source:'bus-crop',capturedAt:at,candidates:tokens,ms:Math.round(timings.ocrMs)});
           if (!route) { fieldEvent('no_result',{source:'bus-crop'});continue; }
+          bus.nextRead=Date.now()+plan.cooldown;
           const destinations=[...new Set((selected?.services || []).filter(s=>s.name===route && s.destination).map(s=>s.destination))];
           const matched=destinations.filter(d=>result.lines.some(l=>l.confidence>=.6 && l.text.replace(/\s/g,'').includes('往'+d)));
           await commit({route,destination:matched.length===1?matched[0]:'',frame,box,band,crop,result,
