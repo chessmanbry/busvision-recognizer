@@ -1,0 +1,17 @@
+version,run,round,sample,expected,announced,outcome,ocrAttempts,totalMs,wallMs
+rc.44,before,1,route-605.jpg,605,,unconfirmed,6,3414,3587
+rc.44,before,1,route-208.jpg,208,208,recognized,3,295,308
+rc.44,before,1,route-red2.jpg,紅2,,unconfirmed,5,442,493
+rc.44,before,1,no-bus-number,,,no-bus,0,74,92
+rc.44,before,2,route-605.jpg,605,,unconfirmed,6,563,661
+rc.44,before,2,route-208.jpg,208,208,recognized,3,282,322
+rc.44,before,2,route-red2.jpg,紅2,,unconfirmed,5,319,335
+rc.44,before,2,no-bus-number,,,no-bus,0,65,75
+rc.45,after,1,route-605.jpg,605,,unconfirmed,6,7244,7373
+rc.45,after,1,route-208.jpg,208,208,recognized,3,521,562
+rc.45,after,1,route-red2.jpg,紅2,,unconfirmed,5,495,529
+rc.45,after,1,no-bus-number,,,no-bus,0,85,101
+rc.45,after,2,route-605.jpg,605,,unconfirmed,6,653,755
+rc.45,after,2,route-208.jpg,208,208,recognized,3,468,490
+rc.45,after,2,route-red2.jpg,紅2,,unconfirmed,5,518,531
+rc.45,after,2,no-bus-number,,,no-bus,0,83,98

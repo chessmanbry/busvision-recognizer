@@ -21,13 +21,22 @@ const port = adb('forward','tcp:0',`localabstract:webview_devtools_remote_${pid}
 let ws; let seq=0; const pending=new Map();
 function call(method,params={}) {return new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>{pending.delete(id);reject(new Error('CDP timeout'));},60000);pending.set(id,{resolve,reject,timer});ws.send(JSON.stringify({id,method,params}));});}
 async function evaluate(expression){const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
+// Sample outside the measured interval. Older releases may lack thermalservice.
+function conditions() {
+ let state='';
+ try { state=adb('shell','dumpsys','battery').toString(); } catch { /* Battery data unavailable. */ }
+ let thermalStatus=null;
+ try {
+   const match=adb('shell','dumpsys','thermalservice').toString().match(/Thermal Status:\s*(\d+)/i);
+   if(match)thermalStatus=Number(match[1]);
+ } catch { /* No thermal data on this device. */ }
+ const temperature=state.match(/temperature:\s*(-?\d+)/);
+ return {uAh:Number(state.match(/Charge counter:\s*(\d+)/)?.[1]) || null,
+   discharging:/status:\s*3\b/.test(state),temperature:temperature ? Number(temperature[1])/10 : null,
+   thermalStatus};
+}
 // Controlled empty scene; camera preview, analysis transport and detector still run on the phone.
 async function measureSearch() {
- const charge=()=>{
-   const state=adb('shell','dumpsys','battery').toString();
-   return {uAh:Number(state.match(/Charge counter:\s*(\d+)/)?.[1]) || null,
-     discharging:/status: 3\b/.test(state),temperature:Number(state.match(/temperature:\s*(\d+)/)?.[1])/10};
- };
  await evaluate(`(()=>{
    const blank=document.createElement('canvas');blank.width=640;blank.height=480;
    const ctx=blank.getContext('2d');ctx.fillStyle='#555';ctx.fillRect(0,0,640,480);
@@ -51,13 +60,13 @@ async function measureSearch() {
  })()`);
  await new Promise(r=>setTimeout(r,10000));
  const sample=()=>evaluate("({...window.__searchCounts,visible:!document.hidden,ready:!!document.querySelector('.bv-video.ready')?.videoWidth,running:document.querySelector('.bv-auto-toggle')?.textContent.includes('暫停')})");
- const first=charge(), before=await sample(), start=Date.now();
+ const first=conditions(), before=await sample(), start=Date.now();
  await new Promise(r=>setTimeout(r,60000));
- const after=await sample(), seconds=(Date.now()-start)/1000, last=charge();
+ const after=await sample(), seconds=(Date.now()-start)/1000, last=conditions();
  if (![before,after].every(x=>x.visible && x.ready && x.running)) throw Error('Keep the app foreground during the search test');
  if (seconds>65 || after.frames<=before.frames) throw Error('Search sample interrupted or camera transport inactive. Repeat with both devices awake.');
  const result={seconds,ocr:after.ocr-before.ocr,frames:after.frames-before.frames,
-   jpegBytes:after.bytes-before.bytes,first,last,wholePhoneDischargeMah:first.discharging && last.discharging && first.uAh>last.uAh ? (first.uAh-last.uAh)/1000 : null};
+   jpegBytes:after.bytes-before.bytes,first,last,wholePhoneDischargeMah:first.discharging && last.discharging && last.uAh!==null && first.uAh>last.uAh ? (first.uAh-last.uAh)/1000 : null};
  mkdirSync(outputDir,{recursive:true});writeFileSync(outputDir+'/search.json',JSON.stringify(result,null,2));
  console.log(JSON.stringify(result));
 }
@@ -74,12 +83,19 @@ async function measureWide() {
  for(let i=0;i<60;i++){first=await read();if(first.ready && first.focalMm>0)break;await wait(200);}
  if(!first?.ready)throw Error('Camera preview did not open');
  async function settle(ratio) {
+   // Camera2 can acknowledge a zoom ratio before the physical lens has switched.
+   let stable;
    for(let i=0;i<45;i++){
      const s=await read();
-     if(Math.abs(s.actual-ratio)<.035 && Math.abs(s.shown-ratio)<.035 && s.focalMm>0)return s;
+     const atTarget=s.ready && Math.abs(s.actual-ratio)<.035 && Math.abs(s.shown-ratio)<.035 && s.focalMm>0;
+     if(!atTarget) {
+       stable=undefined;
+     } else if(!stable || stable.lens!==s.lens || Math.abs(s.focalMm-stable.focalMm)>.05) {
+       stable={...s,since:Date.now()};
+     } else if(Date.now()-stable.since>=1000 && s.previewFrames>stable.previewFrames) return s;
      await wait(180);
    }
-   throw Error('Sensor did not reach requested ratio '+ratio);
+   throw Error('No live, stable camera preview at requested ratio '+ratio);
  }
  async function set(ratio) {
    await evaluate(`(()=>{const el=document.querySelector('.bv-zoom-slider input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${ratio});el.dispatchEvent(new Event('input',{bubbles:true}));})()`);
@@ -91,6 +107,7 @@ async function measureWide() {
  console.log(JSON.stringify(report));
 }
 const results=[];
+const environment={};
 try {
  const targets=await(await fetch(`http://127.0.0.1:${port}/json/list`)).json();
  const target=targets.find(t=>t.type==='page' && /^https?:\/\/localhost(?:\/|$)/.test(t.url));
@@ -111,7 +128,26 @@ try {
  await evaluate(`(()=>{window.__bvSavedContext=localStorage.getItem('busvision.station.context.v1');localStorage.removeItem('busvision.station.context.v1');window.__bvOriginalNative=window.Capacitor.nativePromise;window.Capacitor.nativePromise=function(plugin,method,options){if(plugin==='Camera'&&method==='chooseFromGallery')return Promise.resolve({results:[{webPath:window.__bvTestImage}]});if(plugin==='Camera'&&method==='getPhoto')return Promise.resolve({webPath:window.__bvTestImage,format:'jpeg'});if(plugin==='Filesystem'&&method==='writeFile')return Promise.resolve({uri:'test-replay-not-saved'});if(plugin==='TextToSpeech'&&method==='speak')return Promise.resolve();return window.__bvOriginalNative.apply(this,arguments);};})()`);
  if(process.argv.includes('--wide')) await measureWide();
  else if(process.argv.includes('--search')) await measureSearch();
- else for(let round=0;round<2;round++)for(const sample of selected){
+ else {
+   environment.first=conditions();
+   await measurePhotos();
+   environment.last=conditions();
+ }
+}finally{
+ if(ws?.readyState===1){await evaluate(`(()=>{if(window.__bvOriginalNative){window.Capacitor.nativePromise=window.__bvOriginalNative;delete window.__bvOriginalNative;}delete window.__bvTestImage;if(window.__bvSavedContext)localStorage.setItem('busvision.station.context.v1',window.__bvSavedContext);delete window.__bvSavedContext;if(window.__bvVoicePreference==='true')document.querySelector('[aria-label="App 語音報讀"]')?.click();delete window.__bvVoicePreference;location.reload();})()`).catch(()=>{});}
+ ws?.close();for(const p of pending.values())clearTimeout(p.timer);adb('forward','--remove',`tcp:${port}`);
+ if(checkReader && !results.some(r=>r.readerAnnouncementVerified))process.exitCode=1;
+ if(results.length) {
+   mkdirSync(outputDir,{recursive:true});
+   const scope=led
+     ? 'Labeled real front and side displays, including a banded unreadable panel, plus a synthetic no-bus scene. Two rounds using the installed app.'
+     : '3 public licensed still images and 1 synthetic no-bus number, 2 sequential rounds, production gallery pipeline; native picker, speech and persistence stubbed; station context disabled; assistant visual labels, no independent double annotation; not a representative accuracy or field latency study';
+   writeFileSync(outputDir+'/public-photo-benchmark.json',JSON.stringify({date:new Date().toISOString(),environment,scope,results},null,2));
+ }
+}
+
+async function measurePhotos() {
+ for(let round=0;round<2;round++)for(const sample of selected){
   if (sample.file!=='no-bus-number') {
     const base64=readFileSync(`test-assets/public-buses/${sample.image || sample.file}`).toString('base64');
     await evaluate(`window.__bvTestImage='data:image/jpeg;base64,${base64}'`);
@@ -143,13 +179,9 @@ try {
   }
   const announced=result.timing.outcome==='recognized' ? result.route : null;
   results.push({file:sample.file,round:round+1,expected:sample.expectedRoute,announced,exactMatch:announced===sample.expectedRoute,...result});console.log(JSON.stringify(results.at(-1)));
-  if(process.argv.includes('--assert') && (result.timing.outcome==='error' ||
-     announced && announced!==sample.expectedRoute ||
-     (led && !sample.allowUnconfirmed || sample.expectedRoute==='208') && announced!==sample.expectedRoute)) process.exitCode=1;
+  const missedGate=sample.file==='no-bus-number' && (result.timing.outcome!=='no-bus' || result.timing.attempted!==0);
+  const mustRead=led && !sample.allowUnconfirmed || sample.expectedRoute==='208';
+  if(process.argv.includes('--assert') && (missedGate || result.timing.outcome==='error' ||
+     (announced || mustRead) && announced!==sample.expectedRoute)) process.exitCode=1;
  }
-}finally{
- if(ws?.readyState===1){await evaluate(`(()=>{if(window.__bvOriginalNative){window.Capacitor.nativePromise=window.__bvOriginalNative;delete window.__bvOriginalNative;}delete window.__bvTestImage;if(window.__bvSavedContext)localStorage.setItem('busvision.station.context.v1',window.__bvSavedContext);delete window.__bvSavedContext;if(window.__bvVoicePreference==='true')document.querySelector('[aria-label="App 語音報讀"]')?.click();delete window.__bvVoicePreference;location.reload();})()`).catch(()=>{});}
- ws?.close();for(const p of pending.values())clearTimeout(p.timer);adb('forward','--remove',`tcp:${port}`);
- if(checkReader && !results.some(r=>r.readerAnnouncementVerified))process.exitCode=1;
- if(results.length) { mkdirSync(outputDir,{recursive:true});writeFileSync(`${outputDir}/public-photo-benchmark.json`,JSON.stringify({date:new Date().toISOString(),scope:led?'Labeled real front and side displays, including a banded unreadable panel, plus a synthetic no-bus scene. Two rounds using the installed app.':'3 public licensed still images and 1 synthetic no-bus number, 2 sequential rounds, production gallery pipeline; native picker, speech and persistence stubbed; station context disabled; assistant visual labels, no independent double annotation; not a representative accuracy or field latency study',results},null,2)); }
 }
