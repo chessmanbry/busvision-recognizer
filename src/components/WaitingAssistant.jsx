@@ -9,7 +9,7 @@ import {readRecognitionContext} from '../services/recognitionContext.js';
 import {runNativePipeline} from '../services/nativeRecognitionPipeline.js';
 import {canUseNativeOcr} from '../services/nativeOcr.js';
 import {fieldEvent,fieldPhoto,fieldClip,fieldStatus} from '../services/fieldSession.js';
-import {detectBuses,freezeVideo,makeCanvas,cropFrame,signBand} from '../services/busFrames.js';
+import {detectBuses,distantBuses,freezeVideo,makeCanvas,cropFrame,signBand} from '../services/busFrames.js';
 import {recordRecognitionTelemetry} from '../services/recognitionTelemetry.js';
 import {readGpsStation} from '../services/nearbyStation.js';
 
@@ -50,7 +50,7 @@ export default function WaitingAssistant({videoRef,running,station,commit,detect
   useEffect(()=>{
     if (!running) return;
     let active=true, tracks=[], timer, lastFrame, lastSample=-Infinity, lastCue=-Infinity, misses=0, lastLock=null;
-    let version,changedAt=-Infinity,quiet,blockedUntil=0;
+    let version,changedAt=-Infinity,quiet,blockedUntil=0,nextCenter=0,confirmCenter=false;
     const scene=makeCanvas(32,32).getContext('2d',{willReadFrequently:true});
     const current=()=>active && live() && !document.hidden;
     const input=makeCanvas(1,1);
@@ -65,7 +65,7 @@ export default function WaitingAssistant({videoRef,running,station,commit,detect
         if (!valid()) return;
         if(version!==sample?.version){
           version=sample?.version;
-          tracks=[];lastLock=null;misses=0;quiet=null;
+          tracks=[];lastLock=null;misses=0;quiet=null;nextCenter=0;confirmCenter=false;
         }
         const power={thermal:sample?.thermal,lowPower:sample?.lowPower};
         if (scanPlan(power).pause) { pauseForHeat(); return; }
@@ -86,8 +86,19 @@ export default function WaitingAssistant({videoRef,running,station,commit,detect
         await detector().load();
         if (!current()) return;
         frame=sample?.image || await freezeVideo(v);
-        const boxes=await detectBuses(detector(),frame,input);
+        let boxes=await detectBuses(detector(),frame,input);
         if(!valid())return;
+        const recheck=confirmCenter;
+        confirmCenter=false;
+        if(!boxes.length && sample && cam.ratio<=1 && automatic.current &&
+            cam.stops.some(n=>n>cam.ratio+.04) && at-changedAt>=1000 &&
+            !power.lowPower && power.thermal<3 && detector().name?.startsWith('yolox-s-') &&
+            (recheck || at>=nextCenter)) {
+          nextCenter=at+4000;
+          boxes=await distantBuses(detector(),frame,input);
+          if(!valid())return;
+          confirmCenter=!recheck && boxes.length===1;
+        }
         const vehicleMs=performance.now()-start;
         const visible=associate(tracks,boxes,at);
         tracks=visible;

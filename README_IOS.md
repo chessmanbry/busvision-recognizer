@@ -1,4 +1,4 @@
-# BusVision iPhone 測試版（2.0.0，build 47）
+# BusVision iPhone 測試版（2.0.0，build 48）
 
 [rc.47](docs/rc47.md) 使用 YOLOX-S FP16。Xcode 會把專案內的 `YOLOXS.mlpackage` 編譯成 App 內的 `YOLOXS.mlmodelc`。Core ML 負責找出車體，AVFoundation 提供可切換的鏡頭倍率。裝置支援時，App 在這些倍率之間逐步調整，並重新確認車體。
 
@@ -10,7 +10,7 @@
 
 ## 下載與驗證
 
-在 Mac 上下載並解壓縮 `BusVision-iOS-2.0.0-rc.47-Simulator.zip`。先在 Xcode 開啟一台 iPhone 模擬器，再於解壓縮目錄執行下列指令。[GitHub iOS build 47 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.47)
+在 Mac 上下載並解壓縮 `BusVision-iOS-2.0.0-rc.47.1-Simulator.zip`。先在 Xcode 開啟一台 iPhone 模擬器，再於解壓縮目錄執行下列指令。[GitHub iOS build 48 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.47.1)
 
 ```sh
 xcrun simctl install booted App.app

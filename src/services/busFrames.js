@@ -63,6 +63,33 @@ export async function detectBuses(detector, frame, input) {
   return busBoxes(await detector.detect(input, 8), input, frame);
 }
 
+// A distant target can occupy just a few dozen thumbnail pixels. Recheck
+// the centre only after a negative full view, without moving the camera.
+export function centerWindow(width,height) {
+  const w=Math.round(width/3), h=Math.round(height/3);
+  return {x:Math.floor((width-w)/2),y:Math.floor((height-h)/2),w,h};
+}
+
+export function restoreCenterBox([x,y,w,h],window) {
+  if(x<1 || y<1 || x+w>=window.w || y+h>=window.h)return null;
+  return [x+window.x,y+window.y,w,h];
+}
+
+export async function distantBuses(detector,frame,input) {
+  const region=centerWindow(frame.width,frame.height);
+  const center=cropFrame(frame,region);
+  const data=center.getContext('2d').getImageData(0,0,center.width,center.height).data;
+  let high=0,low=255;
+  for(let i=1;i<data.length;i+=16) {
+    high=Math.max(high,data[i]);
+    low=Math.min(low,data[i]);
+  }
+  if(high-low<24)return [];
+  const boxes=await detectBuses(detector,center,input);
+  const mapped=boxes.map(box=>restoreCenterBox(box,region));
+  return mapped.some(box=>!box) ? [] : mapped;
+}
+
 export function signBand([x, y, w, h]) {
   const side = w/h > 1.45;
   // Roof display and upper side windows. The bumper and registration plate stay outside OCR.

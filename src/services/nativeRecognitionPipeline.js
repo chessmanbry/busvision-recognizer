@@ -134,6 +134,16 @@ export async function runNativePipeline(image,{recognize,context,isCurrent,budge
     current();
     if (attempted>=maxAttempts || deadline<=performance.now()) return;
     if (contrast) enhance(crop,panel.kind);
+    // Unwrapped strokes touch both edges. Give the reader a quiet white margin.
+    if (panel.split && contrast) {
+      pad=8;
+      const padded=makeCanvas(crop.width+2*pad,crop.height+2*pad);
+      const ctx=padded.getContext('2d');
+      ctx.fillStyle='#fff';
+      ctx.fillRect(0,0,padded.width,padded.height);
+      ctx.drawImage(crop,pad,pad);
+      crop=padded;
+    }
     const data=crop.toDataURL(contrast?'image/png':'image/jpeg',.95);
     const remaining=deadline-performance.now();
     if (remaining<=0) return;

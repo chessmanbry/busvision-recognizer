@@ -276,6 +276,14 @@ function glowingDigits(data,width,height,stack) {
   }
 }
 
+// A long red body stripe can split into several bright fragments at low light.
+// Retain legitimate lower side displays while ranking thin trim below lettering.
+export function panelPriority(panel,height,sideSign) {
+  const center=(panel.y+panel.h/2)/height;
+  if (center>.88 && (!sideSign || panel.h<height*.075)) return .4;
+  return !sideSign && center<.52 ? 1.1 : 1;
+}
+
 export function findLedRegions(data,width,height,sideSign=false) {
   const rows=height;
   const gain=displayGain(data);
@@ -301,8 +309,7 @@ export function findLedRegions(data,width,height,sideSign=false) {
       const panel=measurePanel(group,mask,luma,width,rows,kind,data);
       if (panel) {
         // View is a ranking hint. An oblique bus can show the front and side displays at once.
-        if (!sideSign && panel.y+panel.h/2<height*.52) panel.score*=1.1;
-        if(!sideSign && panel.y+panel.h/2>height*.88)panel.score*=.4;
+        panel.score*=panelPriority(panel,height,sideSign);
         proposals.push(panel);
       }
     }

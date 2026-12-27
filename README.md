@@ -1,17 +1,17 @@
 # BusVision 公車路線辨識器
 
-**BusVision Bus Route Recognizer · Android 與 iOS 測試版 2.0.0-rc.47**
+**BusVision Bus Route Recognizer · Android 與 iOS 測試版 2.0.0-rc.47.1**
 
 站在站牌前等 208，手機畫面裡可能同時有車頭的「208」、下方的車牌「533-FL」和路旁廣告。BusVision 先找出公車，再放大追蹤車體，從車頭或側窗的電子燈牌讀取路線。對看不清遠處小字的乘客來說，這能減少一邊找車、一邊手動放大的操作。
 
 這是開發中的候車輔助工具。畫面、語音和震動會分別提示「找到車」與「讀到路線」。若聽到「候車路線號碼符合 208，方向待確認」，請再核對目的地或詢問司機。車框只標示公車所在位置。
 
-**[閱讀 rc.47 自動追蹤與測試](docs/rc47.md) · [下載 GitHub 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.47) · [查看實拍測試集與授權](test-assets/public-buses/README.md)**
+**[閱讀 rc.47 自動追蹤與測試](docs/rc47.md) · [下載 GitHub 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.47.1) · [查看實拍測試集與授權](test-assets/public-buses/README.md)**
 
 | 使用環境 | 下載與使用方式 |
 | --- | --- |
-| Android 8.0 以上 | 下載 [Android 測試 APK](https://github.com/chessmanbry/busvision-recognizer/releases/download/v2.0.0-rc.47/BusVision-Android-2.0.0-rc.47.apk) 到手機安裝。已使用同簽章 rc.46 的人可直接更新。 |
-| Mac 上的 iPhone 模擬器 | 下載 [iOS Simulator ZIP](https://github.com/chessmanbry/busvision-recognizer/releases/download/v2.0.0-rc.47/BusVision-iOS-2.0.0-rc.47-Simulator.zip) 並解壓，依 [iOS 安裝說明](README_IOS.md) 操作。iPhone 實機安裝需要另行簽署，最低版本為 iOS 16。 |
+| Android 8.0 以上 | 下載 [Android 測試 APK](https://github.com/chessmanbry/busvision-recognizer/releases/download/v2.0.0-rc.47.1/BusVision-Android-2.0.0-rc.47.1.apk) 到手機安裝。已使用同簽章 rc.46 或 rc.47 的人可直接更新。 |
+| Mac 上的 iPhone 模擬器 | 下載 [iOS Simulator ZIP](https://github.com/chessmanbry/busvision-recognizer/releases/download/v2.0.0-rc.47.1/BusVision-iOS-2.0.0-rc.47.1-Simulator.zip) 並解壓，依 [iOS 安裝說明](README_IOS.md) 操作。iPhone 實機安裝需要另行簽署，最低版本為 iOS 16。 |
 
 ## 第一次使用
 
@@ -29,6 +29,8 @@
 
 ## rc.47 怎麼找車和讀號碼
 
+**rc.47.1 修補版**會在廣角下複查中央的小車，並降低低光下細長車身色帶的排序，讓真正的燈牌優先送進文字辨識。[查看 S22 遇到的問題及修正方式](docs/rc47.md)
+
 等 208 時，先把手機朝向來車方向，讓公車進入畫面。YOLOX-S 連續兩次找到同一輛車，且換倍率後車身仍留得下安全邊界，App 才會請相機放大。車靠近時退一級，跟丟或出現多輛車時退回廣角。手機無法自行轉向，實際切換到哪一顆鏡頭也由裝置決定。
 
 找車後，App 從原始影格找前方或側窗的發光筆畫，校正斜度與部分斷筆，才把燈牌交給 Android 的 Google ML Kit 或 iOS 的 Apple Vision 讀號碼。兩平台都能在裝置上執行 YOLOX-S。連續找不到車時減少推論，升溫時限制辨識重試次數。
@@ -37,7 +39,7 @@
 
 ### 版本與建置
 
-Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本碼 47。「暫停自動辨識」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從背景回到辨識頁時，可按「開始自動辨識」恢復。
+Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本碼 48。「暫停自動辨識」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從背景回到辨識頁時，可按「開始自動辨識」恢復。
 
 Android、iOS、共用橋接與 CLI 均鎖定 [Capacitor 9.2.1](https://github.com/ionic-team/capacitor/releases/tag/9.2.1)。iOS 由 SwiftUI 啟動，透過 Swift Package Manager 從 npm 鎖定的原始碼編譯原生框架。拍照與匯入使用第 9 版相機介面。車體與燈牌在裝置上處理。
 
@@ -71,7 +73,7 @@ rc.41 與 rc.44 在同一支手機上重播相同的三張公車照片及一張�
 
 在另一組實拍照片中，rc.44 兩輪均從斜側面的燈牌讀出 100。遮住同一張照片的側牌後，兩輪均停止報讀。窄字缺筆的另一張側面 100 仍漏讀，LED 掃描條紋切斷字元的樣本則維持待確認。手機實際回報的搜尋倍率為 0.6×。這組測試的耗時減少約 12%，距整體 100 倍加速仍有差距。耗電改善幅度需在相同供電、亮度及場景下另行量測。
 
-iOS build 47 的模擬器下載、驗證範圍及定期更新方式見 [iOS 測試版說明](README_IOS.md)。
+iOS build 48 的模擬器下載、驗證範圍及定期更新方式見 [iOS 測試版說明](README_IOS.md)。
 
 從 rc.41 到雙平台 build 45，辨識主元件 `Recorder.jsx` 從 1,490 行縮至 654 行。計入前端、兩個 App、兩平台原生外掛及收集服務的 JS、JSX、Swift 和 Java 程式碼，共從 6,490 行降至 6,313 行。這項統計排除測試、建置腳本、樣式及模型資料。
 
@@ -119,7 +121,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 直接下載 GitHub Release 的 APK 時，在下載目錄執行下列指令。
 
 ```bash
-adb install -r BusVision-Android-2.0.0-rc.47.apk
+adb install -r BusVision-Android-2.0.0-rc.47.1.apk
 ```
 
 若手機回報簽章不同，請先匯出現有辨識紀錄並確認舊版的簽章來源，再決定更新方式。解除安裝會移除 App 內部資料。
@@ -202,7 +204,7 @@ Android 與 iOS 共用 React 介面、離線車體模型、LED 定位、候選�
 | [rc.47 自動追蹤與驗證](docs/rc47.md) | 原生 YOLOX-S、鏡頭控制、取景與溫控測試 |
 | [rc.46 新功能與驗證](docs/rc46.md) | 斷筆、夜拍、溫控與量測方法 |
 | [rc.45 圖文指南](docs/rc45.md) | 操作、判讀範例、技術原理、實驗與問題回報 |
-| [GitHub Release](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.47) | 預先編譯的 Android 測試包與 iOS 模擬器 ZIP |
+| [GitHub Release](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.47.1) | 預先編譯的 Android 測試包與 iOS 模擬器 ZIP |
 
 專案壓縮檔省略 `node_modules`、本機 SDK 路徑及建置快取。請使用鎖定的 `package-lock.json` 安裝依賴。
 

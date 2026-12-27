@@ -107,3 +107,23 @@ test('native inference errors fall back once and reuse the same frame on both pl
     assert.equal(closed,2);
   }
 });
+
+import {centerWindow,restoreCenterBox} from '../src/services/busFrames.js';
+import {panelPriority} from '../src/services/ledRegions.js';
+
+test('thin fragments of lower trim no longer outrank the real panel on a dim oblique bus',()=>{
+  const letter={y:20,h:49,score:13.43};
+  const trim=[{y:214,h:9,score:17.68},{y:217,h:10,score:15.69},{y:212,h:12,score:13.83}];
+  const rank=p=>p.score*panelPriority(p,238,true);
+  assert.ok(trim.every(p=>rank(p)<rank(letter)));
+  assert.equal(panelPriority({y:194,h:38},238,true),1);
+  assert.equal(panelPriority({y:14,h:16},238,true),1);
+});
+
+test('a second look at centre maps the entire bus back to the original field of view',()=>{
+  const region=centerWindow(180,320);
+  assert.deepEqual(region,{x:60,y:106,w:60,h:107});
+  assert.deepEqual(restoreCenterBox([16,44,28,18],region),[76,150,28,18]);
+  for(const box of [[0,4,21,13],[4,0,28,22],[12,7,48,23],[14,83,30,24]])
+    assert.equal(restoreCenterBox(box,region),null);
+});
