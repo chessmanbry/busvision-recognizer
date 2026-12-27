@@ -78,8 +78,8 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                         self.baseZoom = base
                         try device.lockForConfiguration()
                         device.videoZoomFactor = device.minAvailableVideoZoomFactor
-                        if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= 24 && $0.maxFrameRate >= 24 }) {
-                            device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 24)
+                        if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= 20 && $0.maxFrameRate >= 20 }) {
+                            device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 20)
                         }
                         if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
                         if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
@@ -107,7 +107,8 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                         }
                         session.startRunning()
                         let widest = device.minAvailableVideoZoomFactor / base
-                        call.resolve(["min": widest, "initial": widest,
+                        let stops = switchPoints.map { CGFloat($0.doubleValue) / base }.filter { $0 > 1.1 }
+                        call.resolve(["min": widest, "initial": widest, "lenses": stops,
                                       "max": min(15, device.maxAvailableVideoZoomFactor / base), "searchThumbnails": true])
                     } catch { self.close(); call.reject("Camera setup failed", nil, error) }
                 }
@@ -156,7 +157,8 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
                 call.reject("Camera JPEG unavailable"); return
             }
             var result: [String: Any] = ["jpeg": jpeg.base64EncodedString(), "seq": seq, "rotation": 0,
-                                         "lens": self.device?.localizedName ?? ""]
+                                         "lens": self.device?.activePrimaryConstituent?.deviceType.rawValue ?? self.device?.deviceType.rawValue ?? "",
+                                         "zoomRatio": (self.device?.videoZoomFactor ?? self.baseZoom) / self.baseZoom]
             if small {
                 let process = ProcessInfo.processInfo
                 result["lowPower"] = process.isLowPowerModeEnabled
@@ -203,6 +205,8 @@ final class BusCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             do {
                 try d.lockForConfiguration()
                 defer { d.unlockForConfiguration() }
+                self.latest = nil
+                self.searchBuffer = nil
                 d.videoZoomFactor = min(d.maxAvailableVideoZoomFactor, max(d.minAvailableVideoZoomFactor, CGFloat(call.getDouble("ratio") ?? 1) * self.baseZoom))
                 call.resolve()
             } catch { call.reject("Zoom unavailable", nil, error) }

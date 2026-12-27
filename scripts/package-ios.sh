@@ -26,6 +26,7 @@ for sdk in iphoneos iphonesimulator; do
     [[ "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" == "$build" ]]
     [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" == "$marketing" ]]
     [[ -s "$app/public/index.html" && -s "$app/public/models/bus/model.json" ]]
+    test -d "$app/YOLOXS.mlmodelc"
     node -e 'const fs = require("node:fs"), path = require("node:path"), dir = process.argv[1];
         const {weightsManifest} = JSON.parse(fs.readFileSync(path.join(dir, "model.json")));
         for (const shard of weightsManifest.flatMap(group => group.paths))

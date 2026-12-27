@@ -90,13 +90,6 @@ export default function Recorder({ autoStartOnEntry = false }) {
   const [status, setStatus] = useState('對準公車車頭後辨識，或拍照、匯入照片。');
   const [zoom,setZoom]=useState(1), [hwMax,setHwMax]=useState(0), [hwMin,setHwMin]=useState(1);
   const nativeCamera=useRef(null);
-  useEffect(()=>{
-    const cam=nativeCamera.current;
-    if(!cam)return;
-    let valid=true;
-    cam.zoom(zoom).catch(()=>{if(valid){setStatus('無法調整倍率，請重新開啟相機');setZoom(1);}});
-    return ()=>{valid=false;};
-  },[zoom,hwMax]);
   const [notice, setNotice] = useState(null);
   const showNotice = React.useCallback(text => setNotice({text}), []);
   useEffect(() => {
@@ -110,9 +103,27 @@ export default function Recorder({ autoStartOnEntry = false }) {
   const exposureMode=useRef('auto');
   const meteredAt=useRef(0);
   const locked=useRef(false);
-  const chooseZoom=React.useCallback(value=>{
-    autoFrameRef.current=false; setAutoFrame(false);setFocus(null);setZoom(value);
+  const changeZoom=React.useCallback(async (value,automatic=false)=>{
+    const cam=nativeCamera.current;
+    if(automatic && (!cam || !autoFrameRef.current || !autoRef.current))return false;
+    if(!automatic)setZoom(value);
+    if(!cam)return false;
+    try {
+      const applied=await cam.zoom(value);
+      if(!applied || cam!==nativeCamera.current)return false;
+      setZoom(value);setFocus(null);
+      return true;
+    } catch {
+      if(cam===nativeCamera.current){
+        setZoom(cam.ratio);
+        setStatus('相機無法切換倍率，繼續使用目前鏡頭');
+      }
+      return false;
+    }
   },[]);
+  const chooseZoom=React.useCallback(value=>{
+    autoFrameRef.current=false; setAutoFrame(false);setFocus(null);void changeZoom(value);
+  },[changeZoom]);
 
   const [choosing,setChoosing]=useState(false);
   const [alignmentState, setAlignmentState] = useState("idle");
@@ -389,7 +400,7 @@ export default function Recorder({ autoStartOnEntry = false }) {
       }
       await appendLog({id,createdAtMs:now,createdAt:nowText(),routeNumber:route,correctedRouteNumber:'',
         ocrRawText:raw,confidence:score,source,frameWidth:frame.width,frameHeight:frame.height,
-        imageWidth:frame.width,imageHeight:frame.height,busBox:vehicle,searchSource:'coco-ssd',
+        imageWidth:frame.width,imageHeight:frame.height,busBox:vehicle,searchSource:vehicleDetectorRef.current?.name,
         ocrConfidence:(best?.ocrConfidence || 0)*100,timings,panelBox:rect,allCandidates:lines.slice(0,8),
         imagePath,cropPath,isNight:new Date().getHours()>=18 || new Date().getHours()<=5,isConfirmed:false});
     } catch { if (isCurrent()) setStatus('已辨識 '+route+'，但紀錄儲存失敗'); }
@@ -405,6 +416,7 @@ export default function Recorder({ autoStartOnEntry = false }) {
         return runNativePipeline(crop,{recognize,context,isCurrent,sideSign:side});
       });
       if (!isCurrent() || !scan) return;
+      timing.detector=detector().name;
       setBusBox(null);setCandidates([]);setLastCrop('');setRawText('');setLastRoute('—');setConfidence(0);
       if (scan.boxes.length!==1) {
         timing.outcome=scan.boxes.length?'multiple-buses':'no-bus';
@@ -483,6 +495,8 @@ export default function Recorder({ autoStartOnEntry = false }) {
   };
   const stopAuto = ({showStatus=true}={}) => {
     autoRef.current=null; setRunning(false);onScene(null);
+    const cam=nativeCamera.current;
+    if(cam && autoFrameRef.current)void changeZoom(cam.min);
     if (showStatus) setStatus('已暫停自動辨識');
   };
 
@@ -561,7 +575,7 @@ export default function Recorder({ autoStartOnEntry = false }) {
           <div className="bv-header-actions">
             <button type="button" className="bv-chip" aria-pressed={autoFrame} onClick={()=>{
               autoFrameRef.current=!autoFrame;setAutoFrame(!autoFrame);setFocus(null);
-              if (!autoFrame) setZoom(hwMin);
+              void changeZoom(autoFrame ? zoom : hwMin);
             }}>自動取景{autoFrame?'開':'關'}</button>
             <button type="button" onClick={toggleMirror} className="bv-chip"
               aria-label="鏡像" aria-pressed={mirrorMode}>鏡像{mirrorMode ? '開' : '關'}</button>
@@ -592,12 +606,12 @@ export default function Recorder({ autoStartOnEntry = false }) {
             <button onClick={()=>setChoosing(false)}>略過站位確認</button>
           </section>}
           {notice && <aside className="bv-event"><span>{notice.text}</span><button aria-label="關閉這則提示" onClick={() => setNotice(null)}>×</button></aside>}
-          <div className="bv-quick"><label className="bv-zoom-slider"><span>{zoom}×{zoom<1?' 廣角':''}</span>
+          <div className="bv-quick"><label className="bv-zoom-slider"><span>{zoom}×{zoom<1?' 廣角':autoFrame && focus?' 追蹤':''}</span>
             <input type="range" min={hwMin} max="15" step="0.1" value={zoom} disabled={!previewReady}
               aria-label="相機變焦" aria-valuetext={`${zoom} 倍，${zoom<1 ? "廣角" : hwMax && zoom<=hwMax ? "相機變焦" : "數位放大"}`} onChange={e=>chooseZoom(Number(e.target.value))}/></label>
           <InfoPopup><WaitingAssistant key={stationDisplay?.selectedAt} station={stationDisplay} videoRef={videoRef}
             running={running && previewReady} commit={commit} detector={detector} recognize={recognize}
-            onScene={onScene} live={live} camera={nativeCamera}
+            onScene={onScene} changeZoom={changeZoom} automatic={autoFrameRef} live={live} camera={nativeCamera}
             onOverheat={()=>{
               stopAuto({showStatus:false});void stopCamera();
               const message='手機過熱，已關閉相機。請等降溫後再按開始自動辨識。';

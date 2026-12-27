@@ -1,17 +1,17 @@
 # BusVision 公車路線辨識器
 
-**BusVision Bus Route Recognizer · Android 與 iOS 測試版 2.0.0-rc.46**
+**BusVision Bus Route Recognizer · Android 與 iOS 測試版 2.0.0-rc.47**
 
 站在站牌前等 208，手機畫面裡可能同時有車頭的「208」、下方的車牌「533-FL」和路旁廣告。BusVision 先找出公車，再放大追蹤車體，從車頭或側窗的電子燈牌讀取路線。對看不清遠處小字的乘客來說，這能減少一邊找車、一邊手動放大的操作。
 
 這是開發中的候車輔助工具。畫面、語音和震動會分別提示「找到車」與「讀到路線」。若聽到「候車路線號碼符合 208，方向待確認」，請再核對目的地或詢問司機。車框只標示公車所在位置。
 
-**[閱讀 rc.46 圖文說明與測試](docs/rc46.md) · [下載 GitHub 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.46) · [查看實拍測試集與授權](test-assets/public-buses/README.md)**
+**[閱讀 rc.47 自動追蹤與測試](docs/rc47.md) · [下載 GitHub 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.47) · [查看實拍測試集與授權](test-assets/public-buses/README.md)**
 
 | 使用環境 | 下載與使用方式 |
 | --- | --- |
-| Android 8.0 以上 | 下載 [Android 測試 APK](https://github.com/chessmanbry/busvision-recognizer/releases/download/v2.0.0-rc.46/BusVision-Android-2.0.0-rc.46.apk) 到手機安裝。已使用同簽章 rc.45 的人可直接更新。 |
-| Mac 上的 iPhone 模擬器 | 下載 [iOS Simulator ZIP](https://github.com/chessmanbry/busvision-recognizer/releases/download/v2.0.0-rc.46/BusVision-iOS-2.0.0-rc.46-Simulator.zip) 並解壓，依 [iOS 安裝說明](README_IOS.md) 操作。iPhone 實機安裝需要另行簽署，最低版本為 iOS 16。 |
+| Android 8.0 以上 | 下載 [Android 測試 APK](https://github.com/chessmanbry/busvision-recognizer/releases/download/v2.0.0-rc.47/BusVision-Android-2.0.0-rc.47.apk) 到手機安裝。已使用同簽章 rc.46 的人可直接更新。 |
+| Mac 上的 iPhone 模擬器 | 下載 [iOS Simulator ZIP](https://github.com/chessmanbry/busvision-recognizer/releases/download/v2.0.0-rc.47/BusVision-iOS-2.0.0-rc.47-Simulator.zip) 並解壓，依 [iOS 安裝說明](README_IOS.md) 操作。iPhone 實機安裝需要另行簽署，最低版本為 iOS 16。 |
 
 ## 第一次使用
 
@@ -27,19 +27,17 @@
 | [![車頭上方顯示 208，保險桿附近另有車牌 533-FL](test-assets/public-buses/route-208.jpg)](test-assets/public-buses/route-208.jpg) | [![斜向公車的車頭燈牌已遮住，側窗上仍亮著 100](test-assets/public-buses/side-100-oblique.jpg)](test-assets/public-buses/side-100-oblique.jpg) |
 | Sap32aaa，[原圖與 CC BY-SA 3.0 授權](test-assets/public-buses/README.md) | Antonio Vera，縮圖並遮蔽車頭與站牌，[原圖與 CC BY-SA 2.0 授權](test-assets/public-buses/README.md) |
 
-## rc.46 改了什麼
+## rc.47 怎麼找車和讀號碼
 
-有時候 LED 看起來像被切成上下兩排。新版會檢查斷面是否吻合，再嘗試重組交給文字辨識。原本漏讀的公開照片 605，在 Android 模擬器上兩次都讀對，每次只呼叫一次文字辨識。窄字側牌 100 與紅2 仍會漏讀。
+等 208 時，先把手機朝向來車方向，讓公車進入畫面。YOLOX-S 連續兩次找到同一輛車，且換倍率後車身仍留得下安全邊界，App 才會請相機放大。車靠近時退一級，跟丟或出現多輛車時退回廣角。手機無法自行轉向，實際切換到哪一顆鏡頭也由裝置決定。
 
-夜間先提亮找車用的小圖，保留原圖供燈牌辨識。連續找不到公車時放慢掃描，偵測到車輛接近再加快。手機過熱而暫停時，請等它降溫再按「開始自動辨識」。
+找車後，App 從原始影格找前方或側窗的發光筆畫，校正斜度與部分斷筆，才把燈牌交給 Android 的 Google ML Kit 或 iOS 的 Apple Vision 讀號碼。兩平台都能在裝置上執行 YOLOX-S。連續找不到車時減少推論，升溫時限制辨識重試次數。
 
-S22 實機用相同 4 張公開樣本各跑兩輪，605 從兩次漏讀變成兩次正確，OCR 總次數由 28 降至 14。重測時 208 變快，整組匯入中位數卻從 374.5 增至 442 毫秒。空景測試因嚴重發熱提前結束，尚無法確認省電與散熱改善。
-
-[看 605 的照片、辨識限制與重播步驟](docs/rc46.md) · [初次使用與語音提示圖解](docs/rc45.md)
+[閱讀架構、模型來源、測試與限制](docs/rc47.md) · [斷筆與夜拍](docs/rc46.md) · [初次使用與語音提示圖解](docs/rc45.md)
 
 ### 版本與建置
 
-Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本碼 46。「暫停自動辨識」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從背景回到辨識頁時，可按「開始自動辨識」恢復。
+Android 測試版套件為 `com.chessman.busvision2.recognizer`，版本碼 47。「暫停自動辨識」會停止當次掃描。離開辨識頁或切到背景會釋放相機。從背景回到辨識頁時，可按「開始自動辨識」恢復。
 
 Android、iOS、共用橋接與 CLI 均鎖定 [Capacitor 9.2.1](https://github.com/ionic-team/capacitor/releases/tag/9.2.1)。iOS 由 SwiftUI 啟動，透過 Swift Package Manager 從 npm 鎖定的原始碼編譯原生框架。拍照與匯入使用第 9 版相機介面。車體與燈牌在裝置上處理。
 
@@ -73,7 +71,7 @@ rc.41 與 rc.44 在同一支手機上重播相同的三張公車照片及一張�
 
 在另一組實拍照片中，rc.44 兩輪均從斜側面的燈牌讀出 100。遮住同一張照片的側牌後，兩輪均停止報讀。窄字缺筆的另一張側面 100 仍漏讀，LED 掃描條紋切斷字元的樣本則維持待確認。手機實際回報的搜尋倍率為 0.6×。這組測試的耗時減少約 12%，距整體 100 倍加速仍有差距。耗電改善幅度需在相同供電、亮度及場景下另行量測。
 
-iOS build 46 的模擬器下載、驗證範圍及定期更新方式見 [iOS 測試版說明](README_IOS.md)。
+iOS build 47 的模擬器下載、驗證範圍及定期更新方式見 [iOS 測試版說明](README_IOS.md)。
 
 從 rc.41 到雙平台 build 45，辨識主元件 `Recorder.jsx` 從 1,490 行縮至 654 行。計入前端、兩個 App、兩平台原生外掛及收集服務的 JS、JSX、Swift 和 Java 程式碼，共從 6,490 行降至 6,313 行。這項統計排除測試、建置腳本、樣式及模型資料。
 
@@ -104,7 +102,7 @@ npm run dev
 
 ## Android 編譯與安裝
 
-需要 JDK 21、Android SDK Platform 37.0、Build Tools 37.0.0 與 Android SDK Platform Tools。先用 Android Studio 開啟 `android/`，讓它建立本機的 SDK 設定，或自行建立 `android/local.properties`，內容為自己電腦上的 `sdk.dir` 路徑。
+需要 JDK 21、Android SDK Platform 37.0、Build Tools 37.0.0、NDK 29.0.14206865、CMake 3.22.1 與 Android SDK Platform Tools。先用 Android Studio 開啟 `android/`，讓它建立本機的 SDK 設定，或自行建立 `android/local.properties`，內容為自己電腦上的 `sdk.dir` 路徑。
 
 macOS 與 Linux 的建置命令如下。Windows 請將 `./gradlew` 換成 `gradlew.bat`。
 
@@ -121,7 +119,7 @@ adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 直接下載 GitHub Release 的 APK 時，在下載目錄執行下列指令。
 
 ```bash
-adb install -r BusVision-Android-2.0.0-rc.46.apk
+adb install -r BusVision-Android-2.0.0-rc.47.apk
 ```
 
 若手機回報簽章不同，請先匯出現有辨識紀錄並確認舊版的簽章來源，再決定更新方式。解除安裝會移除 App 內部資料。
@@ -140,9 +138,9 @@ Android 辨識頁左上角的「附近站牌」會要求定位權限，並使用
 
 ## 辨識流程
 
-從 rc.42 起共用離線 COCO-SSD 的 bus 類別與 0.55 門檻。立即辨識、拍照、匯入與影片回放先在同一影格定位車體，再裁出車頭上方或側窗的燈牌區。未定位到公車時，OCR 呼叫數為零。自動模式追蹤每輛車的獨立讀值，相交時清除證據。照片出現多輛車時會提示重新對準。
+Android 用 ncnn、iOS 用 Core ML 執行 YOLOX-S FP16，採用 bus 類別及 0.55 門檻。瀏覽器與原生推論失敗時用離線 COCO-SSD。立即辨識、拍照、匯入與影片回放先在同一影格定位車體，再裁出車頭上方或側窗的燈牌區。未定位到公車時，OCR 呼叫數為零。自動模式追蹤每輛車的獨立讀值，相交時清除證據。照片出現多輛車時會提示重新對準。
 
-自動取景預設啟用。連續兩張影格找到同一輛公車後，預覽跟隨車體位置與大小。分析仍看完整視野。手勢或倍率滑桿可切到手動，按「自動取景」可恢復。Android 使用 CameraX 原生預覽；搜尋時只傳最長邊 320 像素的縮圖。車體確認後才取回同一影格的高解析度資料，讀取紅色或琥珀色燈牌。支援手動感光元件的裝置會以自動測光估算感光度，優先嘗試 1/250 秒或更短的曝光，漏讀時交替嘗試 1/120 秒。光線或硬體條件不足時交回相機自動曝光。不同車款的 LED 掃描頻率仍需外場驗證。
+自動取景預設啟用。連續兩張影格找到同一輛公車後，預覽跟隨車體位置與大小。分析使用當前相機倍率的完整影格，變更倍率後重新確認車體。手勢或倍率滑桿可切到手動，按「自動取景」可恢復。Android 使用 CameraX 原生預覽。搜尋時只傳最長邊 320 像素的縮圖。車體確認後才取回同一影格的高解析度資料，讀取紅色或琥珀色燈牌。支援手動感光元件的裝置會以自動測光估算感光度，優先嘗試 1/250 秒或更短的曝光，漏讀時交替嘗試 1/120 秒。光線或硬體條件不足時交回相機自動曝光。不同車款的 LED 掃描頻率仍需外場驗證。
 
 Android 停用明文流量、系統備份及資料轉移。匯出辨識紀錄預設只含分析資料，可勾選附上相片與 OCR 原文。Android 發布用 manifest 排除相機診斷 Activity；本倉庫的 APK 提供開發實機測試。
 
@@ -155,8 +153,8 @@ rc.43 匯入照片時直接解碼並共用影像。拍照操作等候相機釋�
 已安裝測試 APK 的手機可透過下列指令進行配對重播。將 SERIAL 替換為手機序號，兩版使用不同的輸出資料夾。`--assert` 會檢查已知的 208 與 605 正例及錯報。報告逐筆列出漏讀。第一輪可能包含模型載入，系統選圖器、語音與寫檔以測試替身隔離，圖片解碼與辨識在手機上執行。空場景測試預熱 10 秒，量測 60 秒的 OCR 次數、傳輸量與整機電量計變化。
 
 ```sh
-BUSVISION_REPORT_DIR=test-results/rc46/photos node scripts/benchmark-public-buses.mjs SERIAL --assert
-BUSVISION_REPORT_DIR=test-results/rc46/search node scripts/benchmark-public-buses.mjs SERIAL --search
+BUSVISION_REPORT_DIR=test-results/rc47/photos node scripts/benchmark-public-buses.mjs SERIAL --assert
+BUSVISION_REPORT_DIR=test-results/rc47/search node scripts/benchmark-public-buses.mjs SERIAL --search
 node scripts/test-android-alignment.mjs SERIAL --moving
 ```
 
@@ -201,9 +199,10 @@ Android 與 iOS 共用 React 介面、離線車體模型、LED 定位、候選�
 | `tests/` | 回歸測試 |
 | `android/` | Android 主程式 |
 | `plugins/bus-vision-native/` | 現有原生插件 |
+| [rc.47 自動追蹤與驗證](docs/rc47.md) | 原生 YOLOX-S、鏡頭控制、取景與溫控測試 |
 | [rc.46 新功能與驗證](docs/rc46.md) | 斷筆、夜拍、溫控與量測方法 |
 | [rc.45 圖文指南](docs/rc45.md) | 操作、判讀範例、技術原理、實驗與問題回報 |
-| [GitHub Release](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.46) | 預先編譯的 Android 測試包與 iOS 模擬器 ZIP |
+| [GitHub Release](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.47) | 預先編譯的 Android 測試包與 iOS 模擬器 ZIP |
 
 專案壓縮檔省略 `node_modules`、本機 SDK 路徑及建置快取。請使用鎖定的 `package-lock.json` 安裝依賴。
 

@@ -4,7 +4,7 @@ import Capacitor
 public struct CapacitorView: UIViewControllerRepresentable {
     public func makeUIViewController(context: Context) -> CAPBridgeViewController {
         let controller = CAPBridgeViewController()
-        #if DEBUG
+        #if DEBUG || targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("--busvision-smoke") { verifyRecognition(on: controller) }
         #endif
         return controller
@@ -12,7 +12,7 @@ public struct CapacitorView: UIViewControllerRepresentable {
 
     public func updateUIViewController(_ vc: CAPBridgeViewController, context: Context) {}
 
-    #if DEBUG
+    #if DEBUG || targetEnvironment(simulator)
     // Read only timing counters. Do not include camera images, OCR text or location.
     private func verifyRecognition(on controller: CAPBridgeViewController) {
         let probe = """
@@ -25,7 +25,7 @@ public struct CapacitorView: UIViewControllerRepresentable {
             return JSON.stringify({ready: document.readyState, visible: !document.hidden, plugins,
                 camera: !!document.querySelector('.native-live'), width: video?.videoWidth,
                 active: document.querySelector('.bv-auto-toggle')?.textContent || '',
-                completed: samples.length, outcome: samples.at(-1)?.outcome, elapsedMs: samples.at(-1)?.totalMs});
+                detector: samples.at(-1)?.detector, completed: samples.length, outcome: samples.at(-1)?.outcome, elapsedMs: samples.at(-1)?.totalMs});
         })()
         """
         for seconds in [3, 10, 20, 35] {

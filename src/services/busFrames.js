@@ -50,7 +50,8 @@ export function liftShadows(rgba) {
 }
 
 export async function detectBuses(detector, frame, input) {
-  const scale = Math.min(1, 320 / Math.max(frame.width, frame.height));
+  const size=detector.name?.startsWith('yolox-s-') ? 320 : Math.min(320,Math.max(frame.width,frame.height));
+  const scale=size/Math.max(frame.width,frame.height);
   const w = Math.round(frame.width * scale), h = Math.round(frame.height * scale);
   if (input.width !== w || input.height !== h) { input.width=w; input.height=h; }
   const ctx=input.getContext('2d',{willReadFrequently:true});

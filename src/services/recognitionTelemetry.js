@@ -12,7 +12,7 @@ export function readRecognitionTelemetry(storage = globalThis.localStorage) {
 export function recordRecognitionTelemetry(record, storage = globalThis.localStorage) {
   try {
     const records = readRecognitionTelemetry(storage);
-    const allowed = ['source', 'outcome', 'stage', 'decodeMs', 'vehicleMs', 'roiMs', 'ocrMs', 'ocrSetupMs', 'preprocessMs', 'ocrEngineMs', 'pipelineMs', 'totalMs', 'attempted', 'panelCount'];
+    const allowed = ['source', 'detector', 'outcome', 'stage', 'decodeMs', 'vehicleMs', 'roiMs', 'ocrMs', 'ocrSetupMs', 'preprocessMs', 'ocrEngineMs', 'pipelineMs', 'totalMs', 'attempted', 'panelCount'];
     const clean = { at: new Date().toISOString(), version: APP_VERSION };
     for (const key of allowed) {
       const value = record[key];

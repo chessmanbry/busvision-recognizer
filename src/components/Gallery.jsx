@@ -401,7 +401,7 @@ export default function Gallery() {
       const cocoSsd = await import('@tensorflow-models/coco-ssd');
 
       if (!cocoModelRef.current) {
-        cocoModelRef.current = await cocoSsd.load();
+        cocoModelRef.current = await cocoSsd.load({base:'lite_mobilenet_v2',modelUrl:'/models/bus/model.json'});
       }
 
       const img = snapImgRef.current;

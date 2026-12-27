@@ -13,8 +13,8 @@ android {
     defaultConfig {
         applicationId "com.chessman.busvision2.recognizer"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 46
-        versionName "2.0.0-rc.46"
+        versionCode 47
+        versionName "2.0.0-rc.47"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'

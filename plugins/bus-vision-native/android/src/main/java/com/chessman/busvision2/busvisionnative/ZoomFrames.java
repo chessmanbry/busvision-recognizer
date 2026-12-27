@@ -87,7 +87,7 @@ final class ZoomFrames {
         byte[] bytes=image.jpeg(small);
         JSObject data=new JSObject();
         data.put("jpeg",Base64.encodeToString(bytes,Base64.NO_WRAP));data.put("rotation",image.rotation);
-        data.put("displayed",displayed);data.put("seq",image.seq);data.put("lens",lens);
+        data.put("displayed",displayed);data.put("seq",image.seq);data.put("lens",lens);data.put("focalMm",focalMm);data.put("zoomRatio",actualRatio);
         if(small && power!=null) {
             data.put("lowPower",power.isPowerSaveMode());
             if(android.os.Build.VERSION.SDK_INT>=29) data.put("thermal",power.getCurrentThermalStatus());
@@ -99,6 +99,31 @@ final class ZoomFrames {
         this.activity=activity;
         power=(android.os.PowerManager)activity.getSystemService(android.content.Context.POWER_SERVICE);
         main=ContextCompat.getMainExecutor(activity);
+    }
+    // Relative field of view, not a promise that Camera2 will switch lenses.
+    private static float magnification(CameraCharacteristics c){
+        float[] focal=c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+        var sensor=c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+        return focal==null || focal.length==0 || sensor==null || sensor.getWidth()<=0
+            ? 0 : focal[0]/sensor.getWidth();
+    }
+    private JSArray opticalStops(){
+        JSArray stops=new JSArray();
+        if(android.os.Build.VERSION.SDK_INT<29)return stops;
+        try{
+            CameraManager manager=activity.getSystemService(CameraManager.class);
+            String id=Camera2CameraInfo.from(camera.getCameraInfo()).getCameraId();
+            var logical=manager.getCameraCharacteristics(id);
+            float main=magnification(logical);
+            if(main>0)for(String lensId:logical.getPhysicalCameraIds()){
+                float step=magnification(manager.getCameraCharacteristics(lensId))/main;
+                if(step>=1.3f && step<=10.2f){
+                    int rounded=Math.round(step);
+                    stops.put(Math.abs(rounded-step)<.2f ? rounded : step);
+                }
+            }
+        }catch(CameraAccessException | org.json.JSONException | RuntimeException ignored){ /* Only wide/main available. */ }
+        return stops;
     }
     void start(PluginCall call) {
         stop();
@@ -120,7 +145,6 @@ final class ZoomFrames {
                         return limited.isEmpty()?sizes:limited;
                     }).build();
                 var builder=new ImageAnalysis.Builder().setResolutionSelector(selector)
-                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_NV21)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST);
                 new Camera2Interop.Extender<>(builder).setSessionCaptureCallback(new CameraCaptureSession.CaptureCallback(){
                     @Override public void onCaptureCompleted(CameraCaptureSession session,CaptureRequest req,TotalCaptureResult result){
@@ -149,7 +173,7 @@ final class ZoomFrames {
                 view=NativeCameraHost.getInstance().previewSurface();
                 view.setScaleType(androidx.camera.view.PreviewView.ScaleType.FIT_CENTER);
                 displayed=0;view.setFrameUpdateListener(main,timestamp->displayed++);
-                preview=new Preview.Builder().setTargetFrameRate(new Range<>(15,24)).build();
+                preview=new Preview.Builder().setTargetFrameRate(new Range<>(15,20)).build();
                 preview.setSurfaceProvider(view.getSurfaceProvider());
                 camera=provider.bindToLifecycle((LifecycleOwner)activity,CameraSelector.DEFAULT_BACK_CAMERA,preview,analysis);
                 analysis.setAnalyzer(worker,new ImageAnalysis.Analyzer(){
@@ -170,7 +194,7 @@ final class ZoomFrames {
                 ZoomState limits=camera.getCameraInfo().getZoomState().getValue();
                 float min=limits==null ? 1f : limits.getMinZoomRatio();
                 info.put("max",limits==null ? 1f : limits.getMaxZoomRatio());
-                info.put("min",min);
+                info.put("min",min);info.put("lenses",opticalStops());
                 var wide=camera.getCameraControl().setZoomRatio(min);
                 wide.addListener(()->{
                     if(request!=generation){call.reject("camera cancelled");return;}
@@ -186,7 +210,7 @@ final class ZoomFrames {
         ZoomState limits=camera.getCameraInfo().getZoomState().getValue();
         if (!Float.isFinite(ratio) || limits==null){call.reject("Invalid zoom ratio");return;}
         var task=camera.getCameraControl().setZoomRatio(Math.max(limits.getMinZoomRatio(),Math.min(limits.getMaxZoomRatio(),ratio)));
-        task.addListener(()->{try{task.get();call.resolve();}catch(Exception e){call.reject("zoom failed",e);}},main);
+        task.addListener(()->{try{task.get();if(owns(call)){latestSearch=null;latest=null;call.resolve();}else call.reject("camera closed");}catch(Exception e){call.reject("zoom failed",e);}},main);
     }
     void frame(PluginCall call){
         if(!owns(call)){

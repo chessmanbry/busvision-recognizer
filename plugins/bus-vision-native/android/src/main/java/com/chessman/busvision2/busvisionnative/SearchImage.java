@@ -9,7 +9,7 @@ import java.nio.ByteBuffer;
 
 /** Worker-owned sensor image. Keep the full pixels for OCR, send only a thumbnail for detection. */
 final class SearchImage {
-    private byte[] pixels;
+    private byte[] pixels, thumbnail;
     private int width, height;
     long seq;
     int rotation;
@@ -22,16 +22,21 @@ final class SearchImage {
         var planes=frame.getPlanes();
         ByteBuffer y=planes[0].getBuffer().duplicate();
         int yStart=y.position();
-        for (int row=0;row<height;row++) {
+        if(planes[0].getRowStride()==width)y.get(pixels,0,area);
+        else for (int row=0;row<height;row++) {
             y.position(yStart+row*planes[0].getRowStride());
             y.get(pixels,row*width,width);
         }
-        // CameraX OUTPUT_IMAGE_FORMAT_NV21 exposes interleaved VU through plane 2.
+        // CameraX delivers YUV_420_888 directly. Only pack requested frames.
+        // For shared VU storage check the actual overlap before a bulk copy.
         ByteBuffer v=planes[2].getBuffer().duplicate(), u=planes[1].getBuffer().duplicate();
         int vStart=v.position(), uStart=u.position();
+        boolean interleaved=planes[2].getPixelStride()==2 && planes[1].getPixelStride()==2 &&
+            planes[1].getRowStride()==planes[2].getRowStride() && v.remaining()==u.remaining() &&
+            v.remaining()>1 && v.duplicate().position(vStart+1).equals(u.duplicate().limit(u.limit()-1));
         for (int row=0;row<height/2;row++) {
             int offset=area+row*width, start=vStart+row*planes[2].getRowStride();
-            if (planes[2].getPixelStride()==2 && start+width<=v.limit()) {
+            if (interleaved && start+width<=v.limit()) {
                 v.position(start);
                 v.get(pixels,offset,width);
             } else {
@@ -51,7 +56,8 @@ final class SearchImage {
             double scale=320.0/Math.max(w,h);
             w=Math.max(2,(int)(width*scale) & ~1);
             h=Math.max(2,(int)(height*scale) & ~1);
-            data=new byte[w*h*3/2];
+            if(thumbnail==null || thumbnail.length!=w*h*3/2)thumbnail=new byte[w*h*3/2];
+            data=thumbnail;
             for (int y=0;y<h;y++) for (int x=0;x<w;x++)
                 data[y*w+x]=pixels[(y*height/h)*width+x*width/w];
             for (int y=0;y<h/2;y++) for (int x=0;x<w;x+=2) {

@@ -18,9 +18,12 @@ public class BusVisionNativePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "setLedExposure", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "zoomFrame", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stopZoomCamera", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "detectBuses", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "echo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "recognizeText", returnType: CAPPluginReturnPromise)
     ]
+    private let detector = BusDetector()
+    @objc func detectBuses(_ call: CAPPluginCall) { detector.detect(call) }
     private let camera = BusCamera()
     @objc func startZoomCamera(_ call: CAPPluginCall) {
         DispatchQueue.main.async { self.camera.start(call, webView: self.webView) }

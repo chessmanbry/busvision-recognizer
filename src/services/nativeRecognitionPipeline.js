@@ -12,6 +12,7 @@ function closeWorker() {
 function locateLights(pixels,width,height,sideSign,budget) {
   if (typeof Worker==='undefined') return findLedRegions(pixels,width,height,sideSign);
   clearTimeout(idleTimer);
+  const starting=!worker;
   if (!worker) {
     worker=new Worker(new URL('./ledRegions.worker.js',import.meta.url),{type:'module'});
     worker.onmessage=({data})=>jobs.get(data.id)?.(data.panels);
@@ -19,7 +20,7 @@ function locateLights(pixels,width,height,sideSign,budget) {
   }
   const id=++sequence;
   return new Promise(resolve=>{
-    const timer=setTimeout(closeWorker,Math.min(900,Math.max(1,budget)));
+    const timer=setTimeout(closeWorker,Math.min(starting ? 5000 : 1500,Math.max(1,budget)));
     jobs.set(id,panels=>{
       clearTimeout(timer); jobs.delete(id); resolve(panels);
       if (!jobs.size) idleTimer=setTimeout(closeWorker,3000);

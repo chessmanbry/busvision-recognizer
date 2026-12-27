@@ -1,14 +1,16 @@
-# BusVision iPhone 測試版（2.0.0，build 46）
+# BusVision iPhone 測試版（2.0.0，build 47）
+
+[rc.47](docs/rc47.md) 使用 YOLOX-S FP16。Xcode 會把專案內的 `YOLOXS.mlpackage` 編譯成 App 內的 `YOLOXS.mlmodelc`。Core ML 負責找出車體，AVFoundation 提供可切換的鏡頭倍率。裝置支援時，App 在這些倍率之間逐步調整，並重新確認車體。
 
 本版以 Capacitor 9.2.1 與 SwiftUI 啟動，支援 iOS 16 以上。App 使用 AVFoundation 提供直向預覽與變焦。取像先輸出 320 像素縮圖，穩定找到公車後才由同一個像素緩衝區取回高解析度燈牌交給 Apple Vision。自動取景與 Android 使用同一套車體追蹤規則。支援自訂曝光的裝置會依現場測光嘗試短曝光與抗條紋曝光。支援的 iPhone 會選用包含超廣角的後置相機組，從其最小倍率搜尋。前方與側窗 LED 均使用共用的像素定位與斜拍校正，再由 Apple Vision 讀取燈牌裁切。首頁與切回辨識分頁會自動開始辨識。附近站牌需要使用期間的定位權限。路線查詢、候車目標、震動、語音與辨識紀錄沿用跨平台介面。
 
-[rc.46 的燈牌與低光處理](docs/rc46.md)沿用雙平台共用程式。原生相機在支援的格式下限制預覽為每秒最多 24 張，並讀取系統低耗電模式與溫度狀態。系統回報 critical 時會停止掃描並提示使用者。這一版已建置未簽名的 iPhone 裝置版本與模擬器版本，尚未用實機驗證曝光、鏡頭、溫度或續航。
+[rc.46 的燈牌與低光處理](docs/rc46.md)沿用雙平台共用程式。原生相機在支援的格式下限制預覽為每秒最多 20 張，並讀取系統低耗電模式與溫度狀態。系統回報 critical 時會停止掃描並提示使用者。這一版已建置未簽名的 iPhone 裝置版本與模擬器版本，尚未用實機驗證曝光、鏡頭、溫度或續航。
 
 建置需要 Node.js 24 以上與 Xcode 27 以上。先執行 `npm ci` 和 `npm run ios:sync`，用 Xcode 開啟 `ios/App/App.xcodeproj`，選擇開發 Team 和實機。若要驗證自動辨識，在 Debug scheme 的啟動參數加上 `--busvision-smoke`。在 Xcode 主控台搜尋 `BV_SMOKE`，可看到啟動後第 3、10、20、35 秒的預覽尺寸、當次自動辨識次數和最近一輪結果。把手機保持解鎖並允許相機。測試紀錄僅輸出統計。
 
 ## 下載與驗證
 
-在 Mac 上下載並解壓縮 `BusVision-iOS-2.0.0-rc.46-Simulator.zip`。先在 Xcode 開啟一台 iPhone 模擬器，再於解壓縮目錄執行下列指令。[GitHub iOS build 46 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.46)
+在 Mac 上下載並解壓縮 `BusVision-iOS-2.0.0-rc.47-Simulator.zip`。先在 Xcode 開啟一台 iPhone 模擬器，再於解壓縮目錄執行下列指令。[GitHub iOS build 47 測試版](https://github.com/chessmanbry/busvision-recognizer/releases/tag/v2.0.0-rc.47)
 
 ```sh
 xcrun simctl install booted App.app

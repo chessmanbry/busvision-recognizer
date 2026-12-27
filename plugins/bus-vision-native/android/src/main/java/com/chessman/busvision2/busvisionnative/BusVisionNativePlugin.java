@@ -45,6 +45,10 @@ public class BusVisionNativePlugin extends Plugin {
   });}
   @PluginMethod public void stopZoomCamera(PluginCall call){getActivity().runOnUiThread(()->{if(frames!=null && frames.owns(call))frames.stop();call.resolve();});}
   @Override protected void handleOnPause(){super.handleOnPause();getActivity().runOnUiThread(()->{if(frames!=null)frames.stop();});}
+  private final YoloEngine yolo = new YoloEngine();
+  @PluginMethod public void detectBuses(PluginCall call) {
+    yolo.predict(getContext().getAssets(),call);
+  }
   private NativeCameraHost host;
   private final java.util.concurrent.atomic.AtomicBoolean ocrBusy = new java.util.concurrent.atomic.AtomicBoolean(false);
   private com.google.mlkit.vision.text.TextRecognizer textRecognizer;
@@ -113,6 +117,7 @@ public class BusVisionNativePlugin extends Plugin {
   protected void handleOnDestroy() {
     if (textRecognizer != null) { textRecognizer.close(); textRecognizer = null; }
     getActivity().runOnUiThread(()->{if(frames!=null)frames.destroy();});
+    yolo.destroy();
     super.handleOnDestroy();
   }
 

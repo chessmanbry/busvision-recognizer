@@ -1,3 +1,4 @@
+import {waitBusVisionPage} from './wait-busvision-page.mjs';
 // Public image pipeline benchmark in the installed debug App's WebView. Does not alter logs/photos.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -49,10 +50,11 @@ async function measureSearch() {
    };
    const bitmap=window.createImageBitmap?.bind(window);
    if(bitmap) window.createImageBitmap=(src,...args)=>bitmap(src instanceof HTMLVideoElement?blank:src,...args);
-   const counts=window.__searchCounts={frames:0,bytes:0,ocr:0};
+   const counts=window.__searchCounts={frames:0,bytes:0,ocr:0,yolo:0};
    const original=Capacitor.nativePromise;
    Capacitor.nativePromise=async function(plugin,method,...args){
      if(plugin==='BusVisionNative' && method==='recognizeText')counts.ocr++;
+     if(plugin==='BusVisionNative' && method==='detectBuses')counts.yolo++;
      const value=await original.call(this,plugin,method,...args);
      if(method==='zoomFrame' && value.jpeg){counts.frames++;counts.bytes+=Math.floor(value.jpeg.length*3/4);}
      return value;
@@ -66,7 +68,7 @@ async function measureSearch() {
  const after=await sample(), seconds=(Date.now()-start)/1000, last=conditions();
  if (![before,after].every(x=>x.visible && x.ready && x.running)) throw Error('Keep the app foreground during the search test');
  if (seconds>65 || after.frames<=before.frames) throw Error('Search sample interrupted or camera transport inactive. Repeat with both devices awake.');
- const result={seconds,ocr:after.ocr-before.ocr,frames:after.frames-before.frames,
+ const result={seconds,ocr:after.ocr-before.ocr,yolo:after.yolo-before.yolo,frames:after.frames-before.frames,
    jpegBytes:after.bytes-before.bytes,first,last,wholePhoneDischargeMah:first.discharging && last.discharging && last.uAh!==null && first.uAh>last.uAh ? (first.uAh-last.uAh)/1000 : null};
  mkdirSync(outputDir,{recursive:true});writeFileSync(outputDir+'/search.json',JSON.stringify(result,null,2));
  console.log(JSON.stringify(result));
@@ -145,10 +147,7 @@ async function measureWide() {
 const results=[];
 const environment={};
 try {
- const targets=await(await fetch(`http://127.0.0.1:${port}/json/list`)).json();
- const target=targets.find(t=>t.type==='page' && /^https?:\/\/localhost(?:\/|$)/.test(t.url));
- if(!target)throw new Error('App target missing');
- ws=new WebSocket(target.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
+ ws=new WebSocket(await waitBusVisionPage(port));await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
  ws.onmessage=e=>{const m=JSON.parse(e.data),p=pending.get(m.id);if(p){clearTimeout(p.timer);pending.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}};
  for(let i=0;i<60 && !await evaluate("!!document.querySelector('.bv-nav button')");i++) await new Promise(r=>setTimeout(r,150));
  await evaluate(`(()=>{const b=[...document.querySelectorAll('.bv-nav button')].find(b=>b.textContent.trim()==='辨識');b.click();})()`);
@@ -223,7 +222,7 @@ async function measurePhotos() {
   }
   const announced=result.timing.outcome==='recognized' ? result.route : null;
   results.push({file:sample.file,round:round+1,expected:sample.expectedRoute,announced,exactMatch:announced===sample.expectedRoute,...result});console.log(JSON.stringify(results.at(-1)));
-  const missedGate=sample.file==='no-bus-number' && (result.timing.outcome!=='no-bus' || result.timing.attempted!==0);
+  const missedGate=result.timing.detector!=='yolox-s-ncnn' || sample.file==='no-bus-number' && (result.timing.outcome!=='no-bus' || result.timing.attempted!==0);
   const mustRead=(led && !sample.allowUnconfirmed) || ['208','605'].includes(sample.expectedRoute);
   if(process.argv.includes('--assert') && (missedGate || result.timing.outcome==='error' ||
      (announced || mustRead) && announced!==sample.expectedRoute)) process.exitCode=1;

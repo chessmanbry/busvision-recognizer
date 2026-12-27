@@ -1,0 +1,1 @@
+-keep class com.chessman.busvision2.busvisionnative.YoloEngine { *; }
